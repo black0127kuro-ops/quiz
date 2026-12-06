@@ -5,7 +5,10 @@
   const code = params.get('code') || sessionStorage.getItem('playerRoom') || '';
   const nick = params.get('nick') || sessionStorage.getItem('playerNick') || '';
 
-  if (!code || !nick) { location.href = '/'; return; }
+  if (!code || !nick) {
+    location.replace(/^\d{4}$/.test(code) ? '/?code=' + encodeURIComponent(code) : '/');
+    return;
+  }
 
   document.getElementById('room-code').textContent = code;
   document.getElementById('me-nick').textContent = nick;
@@ -188,7 +191,7 @@
   }
   function onTitleRevealReady() {
     const startText = () => {
-      revealGateOpenAt = Date.now() + (myItemEffects.delayMs || 0);
+      revealGateOpenAt = performance.now() + (myItemEffects.delayMs || 0);
       showAvailableText();
       if (lastState) updateBuzzButton(lastState);
     };
@@ -261,6 +264,7 @@
   // -------------------- DOM --------------------
   const stage = document.getElementById('stage');
   const typedEl = document.getElementById('typed');
+  const questionScroll = document.getElementById('question-scroll') || typedEl.parentElement;
   const caretEl = document.getElementById('caret');
   const phaseLabel = document.getElementById('phase-label');
   const qIndexEl = document.getElementById('q-index');
@@ -285,6 +289,10 @@
 
   let myPlayerId = null;
   let lastState = null;
+  let serverClockOffset = 0;
+  function roomTime() {
+    return performance.now() + serverClockOffset;
+  }
   let answerInterval = null;
   let autoInterval = null;
   let titleActive = false;
@@ -308,16 +316,20 @@
     if (titleActive || revealGateOpenAt === Infinity) return;
     const paced = myItemEffects.slow2x || myItemEffects.delayMs || myItemEffects.flash;
     const due = Math.max(revealGateOpenAt, paced ? lastDrawAt + getRevealIntervalMs() : 0);
-    const delay = due - Date.now();
+    const delay = due - performance.now();
     if (delay > 0) {
       drawTimer = setTimeout(showAvailableText, delay);
       return;
     }
     if (typedEl.textContent === availableText) return;
     const length = paced ? Math.min(availableText.length, typedEl.textContent.length + 1) : availableText.length;
+    const following = questionScroll.scrollTop + questionScroll.clientHeight >= questionScroll.scrollHeight - 2;
     typedEl.textContent = availableText.slice(0, length);
     if (length) boardWait.hidden = true;
-    lastDrawAt = Date.now();
+    if (following && questionScroll.scrollHeight > questionScroll.clientHeight) {
+      questionScroll.scrollTop = questionScroll.scrollHeight;
+    }
+    lastDrawAt = performance.now();
     if (length < availableText.length) drawTimer = setTimeout(showAvailableText, getRevealIntervalMs());
   }
   let buzzRetryTimer;
@@ -360,6 +372,7 @@
   // -------------------- Socket events --------------------
   socket.on('state', (state) => {
     lastState = state;
+    serverClockOffset = (state.serverNow ?? Date.now()) - performance.now();
     itemInventory.enabled = state.itemsEnabled === true;
     sentBuzz = false;
     connection.hidden = joined && state.hostConnected !== false;
@@ -368,27 +381,19 @@
     availableText = state.questionVisible || '';
     if (restoringText && state.questionStartedAt) {
       const interval = getRevealIntervalMs();
-      revealGateOpenAt = state.questionStartedAt + (myItemEffects.delayMs || 0);
-      const elapsed = Math.max(0, Date.now() - revealGateOpenAt);
+      const gateOnServer = state.questionStartedAt + (myItemEffects.delayMs || 0);
+      revealGateOpenAt = gateOnServer - serverClockOffset;
+      const elapsed = Math.max(0, roomTime() - gateOnServer);
       typedEl.textContent = availableText.slice(0, Math.floor(elapsed / interval));
-      lastDrawAt = Date.now() - (elapsed % interval);
+      lastDrawAt = performance.now() - (elapsed % interval);
       restoringText = false;
     } else if (restoringText) revealGateOpenAt = Infinity;
     showAvailableText();
 
-    if (state.revealing) {
-      caretEl.style.display = 'inline-block'; stage.classList.remove('paused');
-      phaseLabel.textContent = '出題中';
-    } else if (state.questionVisible && state.questionLength > state.revealIndex) {
-      caretEl.style.display = 'inline-block'; stage.classList.add('paused');
-      phaseLabel.textContent = '早押し受付中';
-    } else if (state.questionLength > 0 && state.revealIndex >= state.questionLength) {
-      caretEl.style.display = 'none'; stage.classList.remove('paused');
-      phaseLabel.textContent = '早押し受付中';
-    } else {
-      caretEl.style.display = 'none'; stage.classList.remove('paused');
-      phaseLabel.textContent = '待機中';
-    }
+    const pausedText = !state.revealing && state.questionActive && !state.questionSettled &&
+      state.revealIndex > 0 && state.revealIndex < state.questionLength;
+    caretEl.style.display = state.revealing || pausedText ? 'inline-block' : 'none';
+    stage.classList.toggle('paused', pausedText);
 
     renderRanking(state);
     if (state.showScoreToPlayers) renderScoreboard(state);
@@ -402,12 +407,18 @@
     }
     updateBuzzButton(state);
 
-    qIndexEl.textContent = state.qNumber > 0 ? `第${state.qNumber}問` : '問題';
+    stage.classList.toggle('live-question', !!state.questionActive);
+    qIndexEl.textContent = state.questionActive ? `第${state.qNumber}問` : '問題';
     boardWait.hidden = titleActive || Boolean(typedEl.textContent) || Boolean(state.questionStartedAt);
-    boardWait.textContent = state.qNumber ? '次の出題を待っています。' : '最初の問題を待っています。';
-    if (state.questionSettled) phaseLabel.textContent = '受付終了';
+    boardWait.textContent = state.questionActive ? '問題文が表示されます。'
+      : state.qNumber ? '次の出題を待っています。' : '最初の問題を待っています。';
+    if (state.results) phaseLabel.textContent = '結果発表';
+    else if (state.questionSettled) phaseLabel.textContent = '受付終了';
     else if (state.answeringId) phaseLabel.textContent = '回答中';
     else if (state.buzzOpen) phaseLabel.textContent = '早押し受付中';
+    else if (state.questionActive) phaseLabel.textContent = state.buzzes.length >= 5 ? '受付終了' : '出題中';
+    else phaseLabel.textContent = '待機中';
+    renderJudgement(state.lastJudgement);
     if (state.explanation) showExplanation(state.explanation);
     else hideExplanationBanner();
     if (Array.isArray(state.results)) showResults(state.results);
@@ -545,16 +556,29 @@
     hideAnswerBanner();
     hideAutoBanner();
   });
-  socket.on('judgement', ({ type, socketId, points }) => {
-    hideAnswerBanner();
-    hideAutoBanner();
+  function renderJudgement(result) {
+    if (!result) {
+      judgement.hidden = true;
+      judgement.textContent = '';
+      return;
+    }
+    const { type, socketId, points, auto } = result;
     const player = lastState?.players.find(p => p.id === socketId);
-    const who = socketId === myPlayerId ? 'あなた' : player?.nickname || '回答者';
+    const who = socketId === myPlayerId ? 'あなた' : result.nickname || player?.nickname || '回答者';
     const correct = type === 'correct';
-    judgement.textContent = who + (correct ? '　正解' : '　不正解') +
-      (correct && Number.isFinite(points) ? `　${points >= 0 ? '+' : ''}${points} 点` : '');
+    const decision = correct ? '正解' : auto ? '時間切れ' : '不正解';
+    let label = who + '　' + decision;
+    if (correct && lastState?.showScoreToPlayers && Number.isFinite(points)) {
+      label += `　${points >= 0 ? '+' : ''}${points} 点`;
+    }
+    if (judgement.textContent !== label) judgement.textContent = label;
     judgement.dataset.kind = correct ? 'correct' : 'wrong';
     judgement.hidden = false;
+  }
+  socket.on('judgement', result => {
+    hideAnswerBanner();
+    hideAutoBanner();
+    renderJudgement(result);
   });
   socket.on('roomClosed', () => {
     sessionStorage.removeItem(tokenKey);
@@ -717,7 +741,7 @@
     }
     if (answerInterval) clearInterval(answerInterval);
     const update = () => {
-      const remain = Math.max(0, (deadline - Date.now()) / 1000);
+      const remain = Math.max(0, (deadline - roomTime()) / 1000);
       countEl.textContent = remain.toFixed(1);
       if (remain <= 0) clearInterval(answerInterval);
     };
@@ -738,7 +762,7 @@
     autoBanner.style.display = 'flex';
     if (autoInterval) clearInterval(autoInterval);
     const update = () => {
-      const remain = Math.max(0, (deadline - Date.now()) / 1000);
+      const remain = Math.max(0, (deadline - roomTime()) / 1000);
       autoCountEl.textContent = remain.toFixed(1);
       if (remain <= 0) clearInterval(autoInterval);
     };
@@ -751,7 +775,7 @@
     autoInterval = null;
   }
   function updateAutoBanner(state) {
-    if (state.autoAdvanceDeadline && state.autoAdvanceDeadline > Date.now() && !state.answeringId) {
+    if (state.autoAdvanceDeadline && state.autoAdvanceDeadline > roomTime() && !state.answeringId) {
       showAutoBanner(state.autoAdvanceDeadline);
     } else {
       hideAutoBanner();

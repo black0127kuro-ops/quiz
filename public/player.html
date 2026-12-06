@@ -22,7 +22,9 @@
         <div id="stage" class="question-board">
           <div class="board-top"><span id="q-index">問題</span><span id="phase-label">待機中</span></div>
           <p class="board-wait" id="board-wait">最初の問題を待っています。</p>
-          <div class="text-wrap"><span class="typed" id="typed"></span><span id="caret" class="board-caret" aria-hidden="true" style="display:none"></span></div>
+          <div class="seat-question-scroll" id="question-scroll" role="region" aria-label="問題文">
+            <div class="text-wrap"><span class="typed" id="typed"></span><span id="caret" class="board-caret" aria-hidden="true" style="display:none"></span></div>
+          </div>
           <div class="seat-title-cue" id="title-overlay" aria-hidden="true"></div>
         </div>
         <div id="answer-banner" class="seat-timer" style="display:none"><span id="who"></span><span><b id="count">10.0</b> 秒</span></div>

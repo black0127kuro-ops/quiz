@@ -138,14 +138,20 @@ function sanitizeNickname(raw) {
     .slice(0, 20) || '名無し';
 }
 
-function sanitizeQuestions(arr) {
-  return (Array.isArray(arr) ? arr : []).slice(0, 200).filter(q => q && typeof q === 'object').map(q => ({
-    id: typeof q.id === 'string' && q.id ? q.id.slice(0, 32) : crypto.randomBytes(6).toString('hex'),
-    text: String(q.text || '').slice(0, 2000),
-    answer: String(q.answer || '').slice(0, 500),
-    explanation: String(q.explanation || '').slice(0, 2000),
-    points: Number.isFinite(Number(q.points)) ? Math.max(-99, Math.min(999, Math.round(Number(q.points)))) : 1
-  }));
+function sanitizeQuestions(arr, previous) {
+  const ids = new Set();
+  return arr.slice(0, 200).filter(q => q && typeof q === 'object').map((q, index) => {
+    let id = typeof q.id === 'string' && q.id ? q.id.slice(0, 32) : previous[index]?.id;
+    if (!id || ids.has(id)) id = crypto.randomBytes(6).toString('hex');
+    ids.add(id);
+    return {
+      id,
+      text: String(q.text || '').slice(0, 2000),
+      answer: String(q.answer || '').slice(0, 500),
+      explanation: String(q.explanation || '').slice(0, 2000),
+      points: Number.isFinite(Number(q.points)) ? Math.max(-99, Math.min(999, Math.round(Number(q.points)))) : 1
+    };
+  });
 }
 
 // ----------------------------------------------------------------------
@@ -173,6 +179,7 @@ function makeRoom(hostSocketId) {
     players: new Map(), // stable public playerId -> participant, including transient connection information
     results: null,
     explanation: null,
+    lastJudgement: null,
     questionSettled: false,
     activeQuestion: null,
 
@@ -208,7 +215,6 @@ function makeRoom(hostSocketId) {
 
     // 出題済みの問題 id / リスト index（ホストが「もう一度」リプレイするまで保持）
     askedQuestionIds: new Set(),
-    askedQuestionIndices: new Set(),
 
     // 参加者にスコアを見せるか（主催者がトグル可能・デフォルトは表示）
     showScoreToPlayers: true,
@@ -630,14 +636,39 @@ function isBuzzOpen(room) {
   return !!(room.hostId && room.questionStartedAt && !room.questionSettled && !room.results && room.buzzes.length < 5);
 }
 
+function nextQuestionIndex(room) {
+  if (room.currentIndex < 0) return -1;
+  return room.questions.findIndex((question, index) => index > room.currentIndex && question.text.trim());
+}
+
+function visibleJudgement(room) {
+  const judgement = room.lastJudgement;
+  if (!judgement || room.showScoreToPlayers || judgement.type !== 'correct') return judgement;
+  return { type: judgement.type, socketId: judgement.socketId, nickname: judgement.nickname };
+}
+
+function recordJudgement(room, judgement) {
+  room.lastJudgement = { ...judgement, nickname: room.players.get(judgement.socketId).nickname };
+  const others = io.to(room.code);
+  if (room.hostId) {
+    io.to(room.hostId).emit('judgement', room.lastJudgement);
+    others.except(room.hostId).emit('judgement', visibleJudgement(room));
+  } else {
+    others.emit('judgement', visibleJudgement(room));
+  }
+}
+
 function publicState(room, forHost = false) {
   const showScores = forHost || room.showScoreToPlayers;
   return {
     code: room.code,
+    serverNow: Date.now(),
     hostConnected: !!room.hostId,
     itemWindowOpen: itemWindowOpen(room),
     buzzOpen: isBuzzOpen(room),
     questionSettled: room.questionSettled,
+    questionActive: Boolean(room.activeQuestion),
+    lastJudgement: forHost ? room.lastJudgement : visibleJudgement(room),
     results: room.results,
     explanation: room.explanation,
     players: Array.from(room.players.entries()).map(([id, p]) => ({
@@ -665,8 +696,9 @@ function publicState(room, forHost = false) {
     questionsCount: room.questions.length,
     qNumber: room.qNumber || 0,
     ...(forHost ? {
+      nextQuestionIndex: nextQuestionIndex(room),
       askedIds: Array.from(room.askedQuestionIds),
-      askedIndices: Array.from(room.askedQuestionIndices)
+      askedIndices: room.questions.flatMap((q, i) => room.askedQuestionIds.has(q.id) ? [i] : [])
     } : {}),
     showScoreToPlayers: room.showScoreToPlayers === true,
     itemsEnabled: room.itemsEnabled === true,
@@ -687,7 +719,7 @@ function broadcastState(room) {
   if (room.hostId) {
     io.to(room.hostId).emit('state', publicState(room, true));
     io.to(room.hostId).emit('host:state', hostExtraState(room));
-      emitHostItemState(room);
+    emitHostItemState(room);
   }
 }
 
@@ -773,8 +805,7 @@ function stopAllQuestionTimers(room) {
 
 function scheduleAutoAdvance(room) {
   // 次の問題が無ければスケジュールしない
-  const next = room.currentIndex + 1;
-  if (room.currentIndex < 0 || next >= room.questions.length) return;
+  if (nextQuestionIndex(room) < 0) return;
 
   clearAutoAdvance(room);
   const now = Date.now();
@@ -802,8 +833,8 @@ function autoAdvanceToNext(room) {
   room.autoAdvanceDeadline = null;
   io.to(room.code).emit('autoAdvanceStop');
 
-  const next = room.currentIndex + 1;
-  if (next < 0 || next >= room.questions.length) {
+  const next = nextQuestionIndex(room);
+  if (next < 0) {
     broadcastState(room);
     return;
   }
@@ -831,7 +862,6 @@ function startQuestionWithTitle(room) {
   lockItemsConfig(room);
   // 出題済みフラグ
   if (room.currentIndex >= 0 && room.questions[room.currentIndex]) {
-    room.askedQuestionIndices.add(room.currentIndex);
     const qid = room.questions[room.currentIndex].id;
     if (qid) room.askedQuestionIds.add(qid);
   }
@@ -886,6 +916,12 @@ function stopAnswerCountdown(room) {
   io.to(room.code).emit('answerStop');
 }
 
+function isCurrentAnswer(room, answeringId, answerDeadline) {
+  return room && room.answeringId &&
+    (answeringId === undefined || answeringId === room.answeringId) &&
+    (answerDeadline === undefined || answerDeadline === room.answerDeadline);
+}
+
 function startAnswerCountdown(room, socketId) {
   clearAnswerTimer(room);
   room.answeringId = socketId;
@@ -918,7 +954,7 @@ function handleIncorrect(room, auto = false) {
   room.answeringId = null;
   room.answerDeadline = null;
   io.to(room.code).emit('answerStop');
-  io.to(room.code).emit('judgement', { type: 'wrong', socketId: losingId, auto });
+  recordJudgement(room, { type: 'wrong', socketId: losingId, auto });
   const next = pickNextAnswerer(room);
   if (next) {
     startAnswerCountdown(room, next);
@@ -966,7 +1002,7 @@ function handleCorrect(room) {
     delete ben.jackpot;
   }
   if (p) p.score = (p.score || 0) + total;
-  io.to(room.code).emit('judgement', { type: 'correct', socketId: winnerId, points: total, basePoints: pts, bonus });
+  recordJudgement(room, { type: 'correct', socketId: winnerId, points: total, basePoints: pts, bonus });
   clearRevealTimer(room);
   sendExplanation(room);
   broadcastState(room);
@@ -974,6 +1010,7 @@ function handleCorrect(room) {
 
 function clearPublishedAnswers(room) {
   room.activeQuestion = null;
+  room.lastJudgement = null;
   room.questionSettled = false;
   room.explanation = null;
   if (room.results) io.to(room.code).emit('hideResults');
@@ -999,7 +1036,6 @@ function sendExplanation(room) {
 // ----------------------------------------------------------------------
 function ensureRoomTracking(room) {
   if (!room.askedQuestionIds) room.askedQuestionIds = new Set();
-  if (!room.askedQuestionIndices) room.askedQuestionIndices = new Set();
 }
 
 /** ホスト操作: 部屋コード + 現在の socket が部屋主であることを確認 */
@@ -1241,9 +1277,15 @@ io.on('connection', (socket) => {
     const room = resolveHostRoom(socket, code);
     if (!room) return ack && ack({ ok: false, error: 'not_host' });
     if (!Array.isArray(questions)) return ack({ ok: false, error: 'invalid_questions' });
-    room.questions = sanitizeQuestions(questions);
-    if (room.currentIndex >= room.questions.length) {
-      room.currentIndex = -1;
+    const selected = room.activeQuestion || room.questions[room.currentIndex];
+    room.questions = sanitizeQuestions(questions, room.questions);
+    if (selected) {
+      room.currentIndex = room.questions.findIndex(q => q.id === selected.id);
+      if (!room.activeQuestion) {
+        room.question = room.questions[room.currentIndex]?.text || '';
+        room.revealIndex = 0;
+      }
+      if (room.autoAdvanceDeadline && nextQuestionIndex(room) < 0) clearAutoAdvance(room);
     }
     if (typeof ack === 'function') ack({ ok: true, questions: room.questions });
     broadcastState(room);
@@ -1282,7 +1324,9 @@ io.on('connection', (socket) => {
     if (!Number.isInteger(i) || i < 0 || i >= room.questions.length) {
       return ack && ack({ ok: false, error: 'out_of_range' });
     }
+    if (room.pendingRevealTimer && room.currentIndex === i) return ack({ ok: true });
     const q = room.questions[i];
+    if (!q.text.trim()) return ack({ ok: false, error: 'empty_question' });
     updateItemsConfig(room, itemsEnabled, enabledIds);
     room.currentIndex = i;
     room.question = q.text || '';
@@ -1312,7 +1356,7 @@ io.on('connection', (socket) => {
   socket.on('host:startQuestion', ({ code, itemsEnabled, enabledIds } = {}) => {
     const room = resolveHostRoom(socket, code);
     if (!room) return;
-    if (!room.question) return;
+    if (room.pendingRevealTimer || !room.question.trim()) return;
     updateItemsConfig(room, itemsEnabled, enabledIds);
     resetBuzzesAndAnswer(room);
     clearAutoAdvance(room);
@@ -1322,14 +1366,12 @@ io.on('connection', (socket) => {
 
   socket.on('host:resumeQuestion', ({ code } = {}) => {
     const room = resolveHostRoom(socket, code);
-    if (!room || !room.questionStartedAt || room.questionSettled || room.results) return;
+    if (!room || !room.questionStartedAt || room.questionSettled || room.results ||
+        room.revealing || room.revealIndex >= room.question.length) return;
+    stopAnswerCountdown(room);
     resetBuzzesAndAnswer(room);
+    room.lastJudgement = null;
     clearAutoAdvance(room);
-    if (room.revealIndex >= room.question.length) {
-      io.to(room.code).emit('revealEnd');
-      broadcastState(room);
-      return;
-    }
     io.to(room.code).emit('questionResume');
     startReveal(room);
   });
@@ -1342,8 +1384,8 @@ io.on('connection', (socket) => {
     resetBuzzesAndAnswer(room);
     clearAutoAdvance(room);
     // 自動で次の問題に進める（リストがあれば）
-    const next = room.currentIndex >= 0 ? room.currentIndex + 1 : -1;
-    if (next >= 0 && next < room.questions.length) {
+    const next = nextQuestionIndex(room);
+    if (next >= 0) {
       const q = room.questions[next];
       room.currentIndex = next;
       room.question = q.text || '';
@@ -1374,10 +1416,9 @@ io.on('connection', (socket) => {
     broadcastState(room);
   });
 
-  socket.on('host:correct', ({ code } = {}) => {
+  socket.on('host:correct', ({ code, answeringId, answerDeadline } = {}) => {
     const room = resolveHostRoom(socket, code);
-    if (!room) return;
-    handleCorrect(room);
+    if (isCurrentAnswer(room, answeringId, answerDeadline)) handleCorrect(room);
   });
 
   socket.on('host:grantItem', ({ code, mode = 'random', itemId, targetSocketId } = {}, ack) => {
@@ -1409,10 +1450,9 @@ io.on('connection', (socket) => {
     const selected = pairs[crypto.randomInt(pairs.length)];
     ack(grantItemToPlayer(room, selected.playerId, selected.itemId));
   });
-  socket.on('host:wrong', ({ code } = {}) => {
+  socket.on('host:wrong', ({ code, answeringId, answerDeadline } = {}) => {
     const room = resolveHostRoom(socket, code);
-    if (!room) return;
-    handleIncorrect(room, false);
+    if (isCurrentAnswer(room, answeringId, answerDeadline)) handleIncorrect(room, false);
   });
 
   // 結果発表
@@ -1447,7 +1487,6 @@ io.on('connection', (socket) => {
     clearPublishedAnswers(room);
     for (const p of room.players.values()) p.score = 0;
     room.askedQuestionIds = new Set();
-    room.askedQuestionIndices = new Set();
     room.qNumber = 0;
     room.currentIndex = -1;
     room.question = '';

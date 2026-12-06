@@ -58,6 +58,7 @@
             <div>次の問題まで</div>
             <div class="count" id="auto-count-host">30.0</div>
           </div>
+          <p id="host-verdict" class="host-verdict" role="status" hidden></p>
           <div id="explanation-banner" class="explanation-banner">
             <button class="close-btn" type="button" id="exp-close" aria-label="正解と解説を全員の画面で閉じる">×</button>
             <h4>正解 / 解説</h4>
@@ -74,7 +75,7 @@
           </div>
           <div class="question-controls">
             <button id="btn-start" class="btn" disabled>出題する</button>
-            <button id="btn-resume" class="btn ghost" disabled>続きを流す</button>
+            <button id="btn-resume" class="btn ghost" title="今の早押し順を取り消し、問題の続きから受け付けます" disabled>続きを流す</button>
             <button id="btn-next" class="btn ghost" disabled>次の問題を用意</button>
             <button id="btn-reveal-answer" class="btn ghost" disabled>正解を公開</button>
           </div>
@@ -246,6 +247,7 @@
         音は司会の端末で鳴ります。手元の音源を選ぶと、このブラウザで次回も使えます。
       </p>
       <div id="sounds-config" class="sound-grid"></div>
+      <p id="sound-feedback" class="muted-note" role="status"></p>
       <div class="close-row">
         <button class="btn ghost" data-close-modal="modal-sounds">閉じる</button>
       </div>
@@ -277,7 +279,7 @@
         <div><kbd>O</kbd> または <kbd>1</kbd> 正解</div>
         <div><kbd>X</kbd> または <kbd>2</kbd> 不正解</div>
         <div><kbd>N</kbd> 次の問題を用意</div>
-        <div><kbd>R</kbd> 現在の問題を最初から流す</div>
+        <div><kbd>R</kbd> 同じ問題を新しい問題番号で再出題</div>
         <div><kbd>S</kbd> シャッフル（問題順をランダム化）</div>
         <div><kbd>?</kbd> このショートカット一覧を表示</div>
       </div>

@@ -364,15 +364,14 @@
     } catch (_) { return null; }
   }
   async function deleteFileFromDB(key) {
-    try {
-      const db = await openDB();
-      return await new Promise((resolve) => {
-        const tx = db.transaction(STORE, 'readwrite');
-        tx.objectStore(STORE).delete(key);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => resolve();
-      });
-    } catch (_) {}
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readwrite');
+      tx.objectStore(STORE).delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+      tx.onerror = () => reject(tx.error);
+    });
   }
 
   // localStorage に mode と表示用ファイル名を保持
@@ -391,7 +390,6 @@
   const names = loadNames();
   DEFAULT_OFF.forEach(k => { if (!modes[k]) modes[k] = 'off'; });
   DEFAULT_SYNTH.forEach(k => { if (!modes[k]) modes[k] = 'synth'; });
-  saveModes(modes);
 
   // 再生用 cached HTMLAudioElement
   const localCache = new Map(); // key -> { url, audio, name }
@@ -445,8 +443,8 @@
 
   async function setMode(key, mode) {
     if (!KEYS.includes(key)) return;
+    saveModes({ ...modes, [key]: mode });
     modes[key] = mode;
-    saveModes(modes);
     if (mode === 'local' && !localCache.has(key)) {
       await loadLocalToCache(key);
     }
@@ -455,6 +453,20 @@
 
   async function setLocalFile(key, file) {
     if (!KEYS.includes(key) || !file) return;
+    const url = URL.createObjectURL(file);
+    const audio = new Audio();
+    try {
+      await new Promise((resolve, reject) => {
+        audio.addEventListener('canplay', resolve, { once: true });
+        audio.addEventListener('error', () => reject(new Error('unplayable')), { once: true });
+        audio.preload = 'auto';
+        audio.src = url;
+      });
+    } finally {
+      audio.removeAttribute('src');
+      audio.load();
+      URL.revokeObjectURL(url);
+    }
     await saveFile(key, file);
     names[key] = file.name || '音源';
     saveNames(names);

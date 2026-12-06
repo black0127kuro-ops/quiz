@@ -7,11 +7,11 @@ window.SOUND_LABELS = {
   correct:          'ピンポンピンポーン (正解)',
   wrong:            'ブー (不正解)',
   buzz:             'ブザー (早押しボタン)',
-  countdown:        'カウントダウン (残り10秒・ループ再生)',
-  countdownEnd:     '時間切れ (0カウント時の終了音)',
-  resultsBuildup:   '結果発表 溜め (ドラムロール・ループ)',
+  countdown:        '次の問題まで残り10秒',
+  countdownEnd:     '次の問題へ自動で進む合図',
+  resultsBuildup:   '結果発表のドラムロール',
   resultsReveal:    '結果発表 ジャジャーン (発表時のファンファーレ)',
-  resultsApplause:  'お祝い 拍手・歓声 (結果発表後)'
+  resultsApplause:  '参加者の拍手（リアクション）'
 };
 
 window.SOUND_KEYS_ORDERED = [

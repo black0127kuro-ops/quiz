@@ -8,14 +8,14 @@
 <body class="seat-page audience-page">
   <header class="site-header"><div class="site-header-inner">
     <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>早押しクイズ</a>
-    <div class="seat-nav"><button type="button" id="fullscreen">全画面表示</button></div>
+    <div class="seat-nav"><button type="button" id="fullscreen" hidden>全画面表示</button></div>
   </div></header>
   <main class="seat-frame">
     <header class="seat-heading"><h1>会場投影</h1><div class="room-stamp" id="aud-room" hidden>部屋番号 <b id="room-code"></b></div></header>
     <p class="connection-note" id="connection" role="status"></p>
     <form class="aud-entry" id="watch-form" hidden>
       <label for="room-input">部屋番号（4桁）</label>
-      <div><input id="room-input" name="code" type="text" inputmode="numeric" autocomplete="off" required><button class="btn" type="submit">投影する</button></div>
+      <div><input id="room-input" name="code" type="text" inputmode="numeric" autocomplete="off" aria-describedby="connection" required><button class="btn" type="submit">投影する</button></div>
     </form>
     <div id="broadcast" hidden>
       <div class="aud-grid">

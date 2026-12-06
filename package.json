@@ -5,7 +5,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test tests/room-sessions.test.js",
+    "test": "node --test",
     "start:lan": "node server.js",
     "build:usb": "build-usb.bat",
     "dev": "node server.js"

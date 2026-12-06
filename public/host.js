@@ -736,16 +736,6 @@
     while (hostItemFeed.children.length > 25) hostItemFeed.removeChild(hostItemFeed.firstChild);
     hostItemFeed.scrollTop = hostItemFeed.scrollHeight;
   }
-  function readLocalItemsConfigFromDom() {
-    const master = !!(itemsEnabledEl && itemsEnabledEl.checked);
-    const ids = [];
-    if (hostItemsConfig) {
-      hostItemsConfig.querySelectorAll('input[type=checkbox]').forEach(cb => {
-        if (cb.checked) ids.push(cb.value);
-      });
-    }
-    return { master, ids };
-  }
   function renderHostItemsConfig() {
     if (!hostItemsConfig || !window.ITEM_CATALOG || !itemsEnabledEl) return;
     const locked = hostItemsState.configLocked;
@@ -764,8 +754,8 @@
 
     document.getElementById('item-options').hidden = !enabled;
     itemsLockNote.textContent = locked
-      ? '種類は第1問の開始時に確定します。問題の合間に配布できます。'
-      : '使う種類を選び、問題の合間に下の「アイテム配布」で配ってください。';
+      ? 'この試合で使える種類は確定しています。'
+      : '使う種類を選んでください。第1問を出すと確定します。';
     hostItemsConfig.innerHTML = '';
     window.ITEM_CATALOG.forEach(def => {
       const lab = document.createElement('label');
@@ -791,16 +781,7 @@
     renderHostGrantPanel();
   }
   function getHostItemsConfigPayload() {
-    const enabledIds = [];
-    if (hostItemsConfig) {
-      hostItemsConfig.querySelectorAll('input[type=checkbox]').forEach(cb => {
-        if (cb.checked) enabledIds.push(cb.value);
-      });
-    }
-    return {
-      itemsEnabled: !!(itemsEnabledEl && itemsEnabledEl.checked),
-      enabledIds
-    };
+    return { itemsEnabled: hostItemsState.enabled, enabledIds: [...hostItemsState.enabledIds] };
   }
   function syncHostItemsFromState(state) {
     if (!state) return;
@@ -861,16 +842,13 @@
   if (itemsEnabledEl) {
     itemsEnabledEl.addEventListener('change', () => {
       hostItemsState.enabled = itemsEnabledEl.checked;
-      if (hostItemsState.enabled && window.ITEM_CATALOG) {
-        hostItemsState.enabledIds = window.ITEM_CATALOG.map(d => d.id);
-      }
       renderHostItemsConfig();
       pushHostItemsConfig();
     });
   }
   if (hostItemsConfig) {
     hostItemsConfig.addEventListener('change', () => {
-      hostItemsState.enabledIds = readLocalItemsConfigFromDom().ids;
+      hostItemsState.enabledIds = Array.from(hostItemsConfig.querySelectorAll('input:checked'), input => input.value);
       pushHostItemsConfig();
     });
   }
@@ -917,6 +895,7 @@
 
   function updateGrantItemDesc() {
     if (!grantItemDesc || !grantItemSelect) return;
+    if (!hostItemsState.enabledIds.length) { grantItemDesc.textContent = ''; return; }
     if (grantItemSelect.value === 'random') {
       grantItemDesc.textContent = '有効なアイテム種類の中からランダムに1つ選んで配布します。';
       return;
@@ -927,68 +906,47 @@
   }
 
   function renderHostGrantPanel() {
-    if (!hostItemGrantPanel || !grantItemSelect) return;
-    const on = hostItemsState.enabled;
-    hostItemGrantPanel.style.display = on ? '' : 'none';
-    const poolIds = hostItemsState.enabledIds.length
-      ? hostItemsState.enabledIds
-      : (window.ITEM_CATALOG ? window.ITEM_CATALOG.map(d => d.id) : []);
-    grantItemSelect.innerHTML = '';
-    const randomOpt = document.createElement('option');
-    randomOpt.value = 'random';
-    randomOpt.textContent = '🎲 ランダム（有効な種類から）';
-    grantItemSelect.appendChild(randomOpt);
-    poolIds.forEach(id => {
-      const def = window.ITEM_CATALOG && window.ITEM_CATALOG.find(d => d.id === id);
-      if (!def) return;
-      const opt = document.createElement('option');
-      opt.value = id;
-      opt.textContent = `${def.emoji} ${def.name}`;
-      grantItemSelect.appendChild(opt);
-    });
-    const prevItem = grantItemSelect.value;
-    if (prevItem && [...grantItemSelect.options].some(o => o.value === prevItem)) {
-      grantItemSelect.value = prevItem;
-    } else {
-      grantItemSelect.value = 'random';
-    }
+    if (!grantItemSelect || !grantPlayerSelect) return;
+    hostItemGrantPanel.style.display = hostItemsState.enabled ? '' : 'none';
+    const previousItem = grantItemSelect.value;
+    const previousPlayer = grantPlayerSelect.value;
+    const pool = window.ITEM_CATALOG.filter(item => hostItemsState.enabledIds.includes(item.id));
+    grantItemSelect.replaceChildren(new Option(pool.length ? '種類をおまかせ' : '選択されている種類はありません', 'random'));
+    for (const item of pool) grantItemSelect.add(new Option(item.name, item.id));
+    if (pool.some(item => item.id === previousItem)) grantItemSelect.value = previousItem;
+    const players = (lastState?.players || []).filter(p => p.connected);
+    grantPlayerSelect.replaceChildren(new Option('配布先を選択', ''));
+    for (const p of players) grantPlayerSelect.add(new Option(p.nickname + '（' + p.score + '点）', p.id));
+    if (players.some(p => p.id === previousPlayer)) grantPlayerSelect.value = previousPlayer;
+    updateGrantControls();
+  }
+  function updateGrantControls() {
+    const allPlayers = lastState?.players || [];
+    const connected = allPlayers.filter(p => p.connected);
+    const hasEligibleLowerRank = connected.some(p => allPlayers.filter(other => other.score > p.score).length >= 3);
+    const hasTypes = hostItemsState.enabledIds.length > 0;
+    const windowOpen = hostReady && !!lastState?.itemWindowOpen;
+    const available = hostItemsState.enabled && windowOpen && hasTypes && connected.length > 0;
+    grantItemSelect.disabled = !available;
+    grantPlayerSelect.disabled = !available;
+    document.getElementById('btn-grant-target').disabled = !available || grantItemSelect.value === 'random' || !grantPlayerSelect.value;
+    document.getElementById('btn-grant-random').disabled = !available;
+    document.getElementById('btn-grant-exclude').disabled = !available || !hasEligibleLowerRank;
+    const hint = document.getElementById('grant-status');
+    if (!hasTypes) hint.textContent = '配布できる種類がありません。';
+    else if (!windowOpen) hint.textContent = '配布は第1問の前、または問題が終了した後にできます。';
+    else if (!connected.length) hint.textContent = '参加者が入室すると配布できます。';
+    else if (grantItemSelect.value === 'random' || !grantPlayerSelect.value) hint.textContent = '特定の人に配るには、種類と配布先の両方を選んでください。';
+    else hint.textContent = '';
+    document.getElementById('grant-lower-hint').hidden = !available || hasEligibleLowerRank;
     updateGrantItemDesc();
-    if (grantPlayerSelect) {
-      const cur = grantPlayerSelect.value;
-      grantPlayerSelect.innerHTML = '<option value="">— 参加者を選択 —</option>';
-      const players = (lastState && lastState.players) ? lastState.players : [];
-      players.forEach(p => {
-        const opt = document.createElement('option');
-        opt.value = p.id;
-        opt.textContent = `${p.nickname}（${p.score || 0}点）`;
-        grantPlayerSelect.appendChild(opt);
-      });
-      if (cur && [...grantPlayerSelect.options].some(o => o.value === cur)) {
-        grantPlayerSelect.value = cur;
-      }
-    }
-    const busy = !!(lastState && (lastState.revealing || lastState.answeringId));
-    ['btn-grant-random', 'btn-grant-exclude', 'btn-grant-target'].forEach(id => {
-      const btn = document.getElementById(id);
-      if (btn) btn.disabled = !on || busy || !poolIds.length || !(lastState && lastState.players.length);
-    });
-    if (grantItemSelect) grantItemSelect.disabled = !on || busy;
-    if (grantPlayerSelect) grantPlayerSelect.disabled = !on || busy;
   }
 
   function doGrantItem(mode) {
     if (!roomCode || !grantItemSelect) return;
     const itemVal = grantItemSelect.value;
-    if (mode === 'target') {
-      if (!itemVal || itemVal === 'random') {
-        alert('指定配布ではアイテムを1つ選んでください（「ランダム」以外）。');
-        return;
-      }
-      if (!grantPlayerSelect || !grantPlayerSelect.value) {
-        alert('配布先の参加者を選んでください。');
-        return;
-      }
-    }
+    if (!lastState?.itemWindowOpen || (mode === 'target' && (itemVal === 'random' || !grantPlayerSelect.value))) return;
+    document.getElementById('grant-message').textContent = '';
     const payload = {
       mode,
       itemId: (itemVal === 'random' || !itemVal) ? 'random' : itemVal
@@ -999,21 +957,27 @@
     hostEmit('host:grantItem', payload, (res) => {
       if (!res || !res.ok) {
         const err = {
-          items_off: 'お助けアイテムがOFFです',
+          busy: '問題が終わってから配ってください。',
+          no_eligible_players: '条件に合う参加者がいません。',
+          no_eligible_grant: 'この配り方では上限に達しています。別の種類か配布先を選んでください。',
+          use_limit: 'この人にこの種類を配れる上限に達しています。',
+          player_offline: '配布先の参加者が再接続するまでお待ちください。',
+          items_off: 'お助けアイテムはオフです。',
           no_players: '参加者がいません',
           no_player: '参加者が見つかりません',
           no_item_pool: '配布できるアイテムがありません（種類をONにしてください）',
           item_not_allowed: 'このアイテムは使えません',
           bad_item: 'アイテムを選んでください'
         };
-        alert(err[res.error] || '配布できませんでした');
+        document.getElementById('grant-message').textContent = err[res?.error] || '配布できませんでした。';
       }
     });
   }
   const btnGrantRandom = document.getElementById('btn-grant-random');
   const btnGrantExclude = document.getElementById('btn-grant-exclude');
   const btnGrantTarget = document.getElementById('btn-grant-target');
-  if (grantItemSelect) grantItemSelect.addEventListener('change', updateGrantItemDesc);
+  grantItemSelect.addEventListener('change', updateGrantControls);
+  grantPlayerSelect.addEventListener('change', updateGrantControls);
   if (btnGrantRandom) btnGrantRandom.addEventListener('click', () => doGrantItem('random'));
   if (btnGrantExclude) btnGrantExclude.addEventListener('click', () => doGrantItem('exclude_top3'));
   if (btnGrantTarget) btnGrantTarget.addEventListener('click', () => doGrantItem('target'));

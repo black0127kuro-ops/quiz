@@ -55,6 +55,8 @@
     connection.hidden = false;
     hideAnswerBanner();
     hideAutoBanner();
+    itemRequestPending = false;
+    renderItemsGrid();
     updateBuzzButton(lastState);
   }
   socket.on('disconnect', () => showConnection('通信が途切れました。部屋に再接続しています。'));
@@ -156,7 +158,8 @@
   const itemQueueHint = document.getElementById('item-queue-hint');
   const itemFeedList = document.getElementById('item-feed-list');
   const textWrap = document.querySelector('.text-wrap');
-  let itemInventory = { enabled: false, enabledIds: [], held: {}, queued: null, shieldStacks: 0 };
+  let itemInventory = { enabled: false, enabledIds: [], held: {}, uses: {}, queued: null, shieldStacks: 0 };
+  let itemRequestPending = false;
   let myItemEffects = { delayMs: 0, flip: false, mirror: false, flash: false, slow2x: false, fullText: '', answerMs: 10000 };
   let revealGateOpenAt = 0;
   let flashTimer = null;
@@ -208,58 +211,51 @@
     if (itemFeedPanel) itemFeedPanel.hidden = !itemFeedList.childElementCount;
   }
   function renderItemsGrid() {
-    if (!itemsGrid || !window.ITEM_CATALOG) return;
-    itemsGrid.innerHTML = '';
+    const items = window.ITEM_CATALOG;
+    if (!itemsGrid || !items) return;
     updateItemsPanelsVisibility();
-    const enabled = itemsFeatureOn();
-    if (!enabled) return;
-    const held = itemInventory.held || {};
-    const heldIds = Object.keys(held).filter(id => (held[id] || 0) > 0);
-    if (!heldIds.length) {
+    if (!itemsFeatureOn()) return;
+    const windowOpen = joined && socket.connected && lastState?.itemWindowOpen === true;
+    const rows = [];
+    for (const item of items) {
+      const count = itemInventory.held[item.id] || 0;
+      if (!count) continue;
+      const used = itemInventory.uses[item.id] || 0;
+      const limit = item.once ? 1 : item.maxUses;
+      const enabled = itemInventory.enabledIds.includes(item.id);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'item-btn';
+      btn.disabled = !windowOpen || !lastState?.itemsEnabled || !itemInventory.enabled || !enabled ||
+        itemRequestPending || used >= limit || Boolean(itemInventory.queued && !item.instant);
+      btn.innerHTML = `<span class="item-btn-head"><span class="emoji" aria-hidden="true">${item.emoji}</span>
+        <span class="name">${escapeHtml(item.name)}</span><span class="uses">手持ち ${count}</span></span>
+        <span class="item-desc">${escapeHtml(item.desc)}</span>
+        <span class="item-desc">この試合の使用回数　${used}／${limit}${enabled ? '' : ' · この種類はオフです'}</span>`;
+      btn.addEventListener('click', () => {
+        if (btn.disabled || itemRequestPending || !socket.connected) return;
+        itemRequestPending = true;
+        renderItemsGrid();
+        socket.emit('useItem', { itemId: item.id });
+      });
+      rows.push(btn);
+    }
+    if (!rows.length) {
       const empty = document.createElement('p');
       empty.className = 'items-empty-hint';
       empty.textContent = '手持ちのアイテムはありません。';
-      itemsGrid.appendChild(empty);
-    } else {
-      heldIds.forEach(itemId => {
-        const def = (window.ITEM_CATALOG && window.ITEM_CATALOG.find(x => x.id === itemId)) || null;
-        const label = def ? def.name : itemId;
-        const emoji = def ? def.emoji : '🎁';
-        const desc = def && def.desc ? def.desc : '';
-        const count = held[itemId] || 0;
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        const shieldStacks = itemInventory.shieldStacks || 0;
-        btn.className = 'item-btn'
-          + (itemInventory.queued === itemId ? ' queued' : '')
-          + (itemId === 'shield' && shieldStacks > 0 ? ' shield-active' : '');
-        btn.disabled = count < 1 || !!(lastState && (lastState.revealing || lastState.answeringId));
-        const usesLabel = itemId === 'shield' && shieldStacks > 0
-          ? `所持${count} / 🛡${shieldStacks}枚`
-          : `×${count}`;
-        btn.innerHTML =
-          `<span class="item-btn-head">`
-          + `<span class="emoji">${emoji}</span>`
-          + `<span class="name">${escapeHtml(label)}</span>`
-          + `<span class="uses">${usesLabel}</span>`
-          + `</span>`
-          + (desc ? `<span class="item-desc">${escapeHtml(desc)}</span>` : '');
-        btn.addEventListener('click', () => {
-          if (btn.disabled) return;
-          socket.emit('useItem', { itemId });
-        });
-        itemsGrid.appendChild(btn);
-      });
+      rows.push(empty);
     }
+    itemsGrid.replaceChildren(...rows);
     const hints = [];
-    if (itemInventory.queued) {
-      const q = window.ITEM_CATALOG.find(x => x.id === itemInventory.queued);
-      if (q) hints.push(`✓ 「${q.name}」をセット済み（次の問題）`);
+    const queued = items.find(item => item.id === itemInventory.queued);
+    if (queued) hints.push(`次の問題に「${queued.name}」を予約中。`);
+    if (itemInventory.shieldStacks) hints.push(`シールド残り${itemInventory.shieldStacks}枚。`);
+    if (Object.keys(itemInventory.held).length) {
+      if (!lastState?.itemsEnabled) hints.push('アイテムの使用はオフです。');
+      else if (!windowOpen) hints.push('問題が終わると使えます。');
     }
-    if ((itemInventory.shieldStacks || 0) > 0) {
-      hints.push(`🛡 シールド ${itemInventory.shieldStacks}枚（妨害が当たるまで保持）`);
-    }
-    if (itemQueueHint) itemQueueHint.textContent = hints.join(' / ');
+    itemQueueHint.textContent = hints.join(' ');
   }
 
   // -------------------- DOM --------------------
@@ -431,53 +427,46 @@
 
   socket.on('itemInventory', (inv) => {
     if (!inv) return;
+    itemRequestPending = false;
     itemInventory = {
       enabled: inv.enabled === true,
-      enabledIds: Array.isArray(inv.enabledIds) ? inv.enabledIds : (itemInventory.enabledIds || []),
-      held: { ...(inv.held || {}) },
-      queued: inv.queued != null ? inv.queued : null,
-      shieldStacks: inv.shieldStacks != null ? inv.shieldStacks : 0
+      enabledIds: inv.enabledIds || [],
+      held: inv.held || {},
+      uses: inv.uses || {},
+      queued: inv.queued || null,
+      shieldStacks: inv.shieldStacks || 0
     };
-    updateItemsPanelsVisibility();
     renderItemsGrid();
   });
+  const itemMessage = document.getElementById('item-message');
   socket.on('itemGranted', (data) => {
-    if (!data) return;
-    itemInventory.enabled = true;
-    if (data.itemId) {
-      itemInventory.held = itemInventory.held || {};
-      itemInventory.held[data.itemId] = (itemInventory.held[data.itemId] || 0) + 1;
-    }
-    updateItemsPanelsVisibility();
-    renderItemsGrid();
+    if (data?.itemName) itemMessage.textContent = `「${data.itemName}」を受け取りました。`;
   });
   socket.on('itemUseResult', (res) => {
     if (!res) return;
     if (res.ok) {
-      if (res.itemId && itemInventory.held) {
-        const n = (itemInventory.held[res.itemId] || 0) - 1;
-        if (n <= 0) delete itemInventory.held[res.itemId];
-        else itemInventory.held[res.itemId] = n;
-      }
-      document.getElementById('item-message').textContent = res.message || 'アイテムを使いました。';
-      renderItemsGrid();
-    } else {
-
-      const err = {
-        blocked_exclusive: 'このアイテムはほかのアイテムと同時に使えません。',
-        items_off: 'アイテムはOFFです',
-        busy: '出題・回答中は使えません',
-        no_item: 'このアイテムを所持していません',
-        item_disabled: '使えません',
-        already_first: '1位のため使えません',
-        gap_too_large: '1位との差が5点を超えているため使えません',
-        target_too_poor: '直上の参加者の点数が2点未満のため使えません',
-        need_more_players: '参加者が2人以上必要です',
-        leader_no_points: '1位の点数が0のため使えません',
-        rank_too_high: '4位以下のときだけ使えます'
-      };
-      document.getElementById('item-message').textContent = err[res.error] || 'アイテムを使えませんでした。';
+      itemMessage.textContent = res.message || 'アイテムを使いました。';
+      return;
     }
+    itemRequestPending = false;
+    renderItemsGrid();
+    const errors = {
+      blocked_exclusive: '同時に使用できる枠が埋まっています。今回のアイテムは手持ちに残ります。',
+      queued_item_exists: '次の問題にはすでにアイテムを予約しています。',
+      use_limit: 'この試合での使用上限に達しました。',
+      items_off: 'この部屋ではアイテムを使えません。',
+      busy: 'アイテムは第1問の前か、問題が終了した後に使えます。',
+      no_item: 'このアイテムは手持ちにありません。',
+      item_disabled: 'この試合ではこの種類を使えません。',
+      ambiguous_rank: '同点のため、効果を受ける相手を決められません。',
+      already_first: '1位のときは使えません。',
+      gap_too_large: '1位との差が5点を超えています。',
+      target_too_poor: '対象の参加者は2点未満です。',
+      need_more_players: '参加者が2人以上必要です。',
+      leader_no_points: '1位の人が1点以上のときに使えます。',
+      rank_too_high: '4位以下のときに使えます。'
+    };
+    itemMessage.textContent = errors[res.error] || 'アイテムを使えませんでした。';
   });
   socket.on('itemFeed', (msg) => {
     if (!msg || !msg.text) return;
@@ -505,6 +494,7 @@
     phaseLabel.textContent = '早押し受付中';
   });
   socket.on('questionStart', ({ qNumber, itemEffects }) => {
+    itemMessage.textContent = '';
     restoringText = false;
     judgement.hidden = true;
     boardWait.hidden = true;

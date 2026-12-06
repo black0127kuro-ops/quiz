@@ -2,7 +2,11 @@
 (function () {
   const socket = io({ transports: ['polling', 'websocket'], reconnection: true });
   const params = new URLSearchParams(location.search);
-  let roomCode = params.get('code') || sessionStorage.getItem('hostRoomCode') || '';
+  const roomCode = params.get('code') || '';
+  const tokenKey = 'hostToken:' + roomCode;
+  const hostToken = sessionStorage.getItem(tokenKey);
+  const status = document.getElementById('connection-status');
+  const workspace = document.getElementById('host-workspace');
   document.getElementById('room-code').textContent = roomCode || '----';
 
   // ----- 入室処理（リロード時は再アタッチ・無ければ新規作成） -----
@@ -11,7 +15,10 @@
     return { ...(extra || {}), code: roomCode };
   }
   function hostEmit(event, data, ack) {
-    if (!roomCode) return;
+    if (!hostReady || !socket.connected) {
+      if (ack) ack({ ok: false, error: 'disconnected' });
+      return;
+    }
     const payload = hostPayload(data);
     if (typeof ack === 'function') socket.emit(event, payload, ack);
     else socket.emit(event, payload);
@@ -33,34 +40,46 @@
       loadEditor();
     }
   }
-  function onHostRoomReady(res) {
-    if (!res || !res.ok) return;
-    hostReady = true;
-    if (res.code) updateCode(res.code);
-    if (Array.isArray(res.questions)) applyQuestionsFromServer(res.questions);
-    if (typeof res.currentIndex === 'number') hostCurrentIndex = res.currentIndex;
-  }
-  function ensureRoom() {
+  function unavailable(message, terminal = false) {
     hostReady = false;
-    if (roomCode) {
-      socket.emit('reattachHost', { code: roomCode }, (res) => {
-        if (!res || !res.ok) {
-          socket.emit('createRoom', {}, (r2) => { onHostRoomReady(r2); });
-        } else {
-          onHostRoomReady(res);
-        }
-      });
-    } else {
-      socket.emit('createRoom', {}, (r2) => { onHostRoomReady(r2); });
+    workspace.inert = true;
+    status.textContent = message;
+    document.getElementById('recovery-link').hidden = !terminal;
+    document.getElementById('audience-link').hidden = true;
+    if (terminal) {
+      workspace.hidden = true;
+      document.querySelectorAll('dialog[open]').forEach(dialog => closeModal(dialog.id));
+      socket.disconnect();
     }
   }
-  function updateCode(code) {
-    roomCode = code;
-    sessionStorage.setItem('hostRoomCode', code);
-    history.replaceState(null, '', `/host?code=${code}`);
-    document.getElementById('room-code').textContent = code;
-  }
-  socket.on('connect', () => ensureRoom());
+  socket.on('connect', () => {
+    if (!/^\d{4}$/.test(roomCode) || !hostToken) {
+      unavailable('入口で部屋を作成してから、司会席を開いてください。', true);
+      return;
+    }
+    socket.emit('reattachHost', { code: roomCode, hostToken }, (res) => {
+      if (!res || !res.ok) {
+        unavailable(res && res.error === 'invalid_host_token' ? 'このタブには、この部屋の司会権限がありません。' : 'この部屋は終了しました。入口から新しい部屋を作れます。', true);
+        return;
+      }
+      hostReady = true;
+      if (res.hostToken) sessionStorage.setItem(tokenKey, res.hostToken);
+      workspace.inert = false;
+      status.textContent = '参加者に部屋番号を伝えてください。';
+      const audience = document.getElementById('audience-link');
+      audience.href = '/audience.html?code=' + roomCode;
+      audience.hidden = false;
+      if (typeof res.currentIndex === 'number') hostCurrentIndex = res.currentIndex;
+      if (Array.isArray(res.questions)) applyQuestionsFromServer(res.questions, { force: true });
+      currentAnswer = res.activeQuestion || (hostCurrentIndex >= 0 ? { ...questions[hostCurrentIndex] } : null);
+      updateControls();
+    });
+  });
+  socket.on('disconnect', reason => {
+    if (reason !== 'io client disconnect') unavailable('接続が切れました。同じ部屋に再接続しています…');
+  });
+  socket.on('connect_error', () => unavailable('接続を確認しています。通信が戻ると自動で再接続します。'));
+  socket.on('sessionReplaced', () => unavailable('別のタブで司会席が開かれました。そちらで進行してください。', true));
 
   // ----- DOM 取得 -----
   const stage = document.getElementById('stage');
@@ -126,17 +145,19 @@
   let questions = [];
   let selectedIdx = -1;
   let hostCurrentIndex = -1;
+  let currentAnswer = null;
 
   function unlockSound() { window.QuizSound && QuizSound.unlock(); }
   document.body.addEventListener('click', unlockSound, { once: true });
 
   // ===== 問題リスト編集 =====
   function renderQList() {
+    updateControls();
     qListEl.innerHTML = '';
     if (!questions.length) {
       const p = document.createElement('p');
       p.className = 'muted-note';
-      p.textContent = '— 問題がありません。「＋ 新規追加」または「セット管理」から読み込んでください。 —';
+      p.textContent = '最初の問題を追加するか、保存したセットを開いてください。';
       qListEl.appendChild(p);
     }
     const askedIdSet = (lastState && Array.isArray(lastState.askedIds)) ? new Set(lastState.askedIds) : new Set();
@@ -163,7 +184,7 @@
           <button class="btn small ghost" data-act="up" data-i="${i}" title="上へ">↑</button>
           <button class="btn small ghost" data-act="down" data-i="${i}" title="下へ">↓</button>
           <button class="btn small secondary" data-act="edit" data-i="${i}">編集</button>
-          <button class="btn small good" data-act="play" data-i="${i}">出題</button>
+          <button class="btn small good" data-act="play" data-i="${i}" ${!canStart() || !q.text.trim() ? 'disabled' : ''}>出題</button>
           <button class="btn small danger" data-act="del" data-i="${i}">削除</button>
         </div>`;
       qListEl.appendChild(row);
@@ -206,7 +227,10 @@
       pushQuestions();
       selectedIdx = i;
       loadEditor();
+      editText.focus();
+      updateControls();
     } else if (act === 'del') {
+      if (!confirm('第' + (i + 1) + '問を出題リストから削除しますか？')) return;
       questions.splice(i, 1);
       if (selectedIdx === i) { selectedIdx = -1; loadEditor(); }
       else if (selectedIdx > i) selectedIdx--;
@@ -225,7 +249,8 @@
     } else if (act === 'play') {
       unlockSound();
       readEditorFieldsIntoModel();
-      pushQuestions(() => hostStartQuestionAt(i));
+      if (!canStart() || !questions[i].text.trim()) return;
+      pushQuestions(ok => { if (ok) hostStartQuestionAt(i); });
     }
   });
 
@@ -267,6 +292,7 @@
     if (selectedIdx < 0) return;
     questions[selectedIdx].text = editText.value;
     updateListRowPreview(selectedIdx);
+    updateControls();
   });
   editText.addEventListener('blur', () => {
     readEditorFieldsIntoModel();
@@ -285,6 +311,7 @@
   editExplanation.addEventListener('change', syncEditorToModel);
 
   document.getElementById('btn-add-question').addEventListener('click', () => {
+    if (questions.length >= 200) { status.textContent = '1セットに用意できる問題は200問までです。'; return; }
     questions.push({
       id: 'q' + Math.random().toString(36).slice(2, 10),
       text: '',
@@ -293,10 +320,13 @@
       points: 1
     });
     selectedIdx = questions.length - 1;
+    loadEditor();
     pushQuestions();
     renderQList();
-    loadEditor();
     editText.focus();
+  });
+  document.getElementById('prepare-first').addEventListener('click', () => {
+    document.getElementById('btn-add-question').click();
   });
   document.getElementById('btn-shuffle-questions').addEventListener('click', () => {
     if (questions.length < 2) return;
@@ -320,16 +350,36 @@
     renderQList();
     loadEditor();
   });
+  let renamingSetId = null;
+  function openSetName(id, name) {
+    renamingSetId = id;
+    document.getElementById('name-title').textContent = id ? 'セット名を変更' : '問題セットを保存';
+    document.getElementById('save-feedback').textContent = '';
+    const input = document.getElementById('set-name');
+    input.value = name;
+    openModal('name-dialog');
+    input.focus();
+    input.select();
+  }
   document.getElementById('btn-save-set').addEventListener('click', () => {
-    if (!window.QuizSetsStore) {
-      alert('問題セット機能を読み込めませんでした。ページを再読み込みしてください。');
-      return;
-    }
-    readEditorFieldsIntoModel();
-    const name = prompt('セット名を入力してください:', `クイズ ${new Date().toLocaleString('ja-JP')}`);
-    if (!name) return;
-    QuizSetsStore.save(name, questions);
-    alert('このブラウザにセットを保存しました（サーバーには送信しません）。');
+    openSetName(null, 'クイズ ' + new Date().toLocaleDateString('ja-JP'));
+  });
+  document.getElementById('set-name-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const name = document.getElementById('set-name').value.trim();
+    const feedback = document.getElementById('save-feedback');
+    if (!name) { feedback.textContent = 'セット名を入力してください。'; return; }
+    try {
+      if (renamingSetId) {
+        QuizSetsStore.update(renamingSetId, { name });
+        refreshSets();
+      } else {
+        readEditorFieldsIntoModel();
+        QuizSetsStore.save(name, questions);
+      }
+      closeModal('name-dialog');
+      status.textContent = '「' + name + '」をこのブラウザに保存しました。';
+    } catch (error) { feedback.textContent = error.message; }
   });
 
   function downloadJsonFile(filename, data) {
@@ -343,14 +393,14 @@
   }
 
   function pushQuestions(callback) {
-    if (!roomCode) {
+    if (!hostReady) {
       if (typeof callback === 'function') callback(false);
       return;
     }
     readEditorFieldsIntoModel();
     hostEmit('host:setQuestions', { questions }, (res) => {
-      if (res && !res.ok) {
-        alert('問題リストをサーバーに保存できませんでした。部屋番号を確認するか、ページを再読み込みしてください。');
+      if (!res || !res.ok) {
+        status.textContent = '問題を部屋に反映できませんでした。接続を確認してください。';
         if (typeof callback === 'function') callback(false);
         return;
       }
@@ -359,8 +409,27 @@
   }
 
   // ===== セット管理モーダル =====
-  function openModal(id) { document.getElementById(id).classList.add('open'); }
-  function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+  function openModal(id) {
+    const dialog = document.getElementById(id);
+    if (!dialog.open) {
+      dialog.classList.add('open');
+      dialog.showModal();
+    }
+  }
+  function closeModal(id) {
+    const dialog = document.getElementById(id);
+    if (dialog.open) dialog.close();
+    dialog.classList.remove('open');
+  }
+  document.querySelectorAll('dialog').forEach(dialog => {
+    dialog.addEventListener('close', () => dialog.classList.remove('open'));
+    dialog.addEventListener('cancel', e => {
+      if (dialog.id === 'results-backdrop') {
+        e.preventDefault();
+        hostEmit('host:hideResults');
+      }
+    });
+  });
   document.querySelectorAll('[data-close-modal]').forEach(b => {
     b.addEventListener('click', () => closeModal(b.getAttribute('data-close-modal')));
   });
@@ -371,7 +440,7 @@
   // tabs
   document.querySelectorAll('#modal-sets .tab').forEach(tab => {
     tab.addEventListener('click', () => {
-      document.querySelectorAll('#modal-sets .tab').forEach(t => t.classList.toggle('active', t === tab));
+      document.querySelectorAll('#modal-sets .tab').forEach(t => { t.classList.toggle('active', t === tab); t.setAttribute('aria-pressed', String(t === tab)); });
       const target = tab.getAttribute('data-tab');
       document.querySelectorAll('#modal-sets .tab-pane').forEach(p => {
         p.style.display = p.getAttribute('data-pane') === target ? '' : 'none';
@@ -385,7 +454,7 @@
     const list = document.getElementById('set-list');
     list.innerHTML = '';
     if (!sets.length) {
-      list.innerHTML = '<p class="muted-note">— このブラウザに保存済みセットはありません —</p>';
+      list.innerHTML = '<p class="muted-note">このブラウザには、まだ問題セットがありません。</p>';
       return;
     }
     sets.forEach(s => {
@@ -396,8 +465,8 @@
           <div class="name">${escapeHtml(s.name)}</div>
           <div class="meta">${s.count} 問 ・ 更新 ${new Date(s.updatedAt).toLocaleString('ja-JP')}</div>
         </div>
-        <button class="btn small" data-act="load" data-id="${s.id}">読込</button>
-        <button class="btn small secondary" data-act="export" data-id="${s.id}">エクスポート</button>
+        <button class="btn small" data-act="load" data-id="${s.id}">このセットを使う</button>
+        <button class="btn small secondary" data-act="export" data-id="${s.id}">書き出す</button>
         <button class="btn small ghost" data-act="rename" data-id="${s.id}">名前変更</button>
         <button class="btn small danger" data-act="del" data-id="${s.id}">削除</button>`;
       list.appendChild(it);
@@ -409,9 +478,10 @@
       const act = t.getAttribute('data-act');
       if (act === 'load') {
         const set = QuizSetsStore.get(id);
-        if (!set) return;
+        if (!set || !approveReplacement(set.name, set.questions.length)) return;
         questions = set.questions.map(q => ({ ...q }));
-        selectedIdx = -1;
+        selectedIdx = questions.length ? 0 : -1;
+        loadEditor();
         pushQuestions();
         renderQList();
         loadEditor();
@@ -421,56 +491,58 @@
         if (!data) return;
         downloadJsonFile(`quiz-set-${id}.json`, data);
       } else if (act === 'rename') {
-        const name = prompt('新しい名前:');
-        if (!name) return;
-        QuizSetsStore.update(id, { name });
-        refreshSets();
+        const set = QuizSetsStore.get(id);
+        if (set) openSetName(id, set.name);
       } else if (act === 'del') {
-        if (!confirm('このセットを削除しますか？')) return;
-        QuizSetsStore.remove(id);
-        refreshSets();
+        const set = QuizSetsStore.get(id);
+        if (!set || !confirm('保存した「' + set.name + '」を削除しますか？')) return;
+        try {
+          QuizSetsStore.remove(id);
+          refreshSets();
+        } catch (error) { alert(error.message); }
       }
     };
   }
 
-  async function parseImportFile() {
-    const f = document.getElementById('import-file').files[0];
-    if (!f) return null;
-    const txt = await f.text();
-    try {
-      return JSON.parse(txt);
-    } catch {
-      return null;
-    }
+  function approveReplacement(name, count) {
+    return !questions.length || confirm('現在の' + questions.length + '問を「' + name + '」の' + count + '問に置き換えますか？');
   }
-
-  document.getElementById('btn-do-import').addEventListener('click', async () => {
+  async function readImport() {
+    const file = document.getElementById('import-file').files[0];
+    if (!file) throw new Error('問題セットのファイルを選んでください。');
+    if (file.size > 8 * 1024 * 1024) throw new Error('8 MB以下のファイルを選んでください。');
+    let obj;
+    try { obj = JSON.parse(await file.text()); }
+    catch { throw new Error('ファイルを読めませんでした。書き出したJSONファイルを選んでください。'); }
+    const list = QuizSetsStore.validateImport(obj && obj.questions);
+    const name = document.getElementById('import-name').value.trim() || (typeof obj.name === 'string' && obj.name.trim()) || file.name.replace(/\.json$/i, '');
+    return { name, list };
+  }
+  async function importFile(useNow) {
     const notice = document.getElementById('import-notice');
-    const obj = await parseImportFile();
-    if (!obj) { notice.textContent = 'JSONファイルを選択するか、形式を確認してください。'; return; }
-    const f = document.getElementById('import-file').files[0];
-    const name = document.getElementById('import-name').value || (obj.name || f.name.replace(/\.json$/i, ''));
-    QuizSetsStore.importSet(name, obj.questions || []);
-    notice.textContent = 'このブラウザに保存しました。';
-    document.getElementById('import-file').value = '';
-    document.getElementById('import-name').value = '';
-    refreshSets();
-  });
+    try {
+      const { name, list } = await readImport();
+      if (useNow) {
+        if (!approveReplacement(name, list.length)) return;
+        questions = list;
+        selectedIdx = 0;
+        loadEditor();
+        renderQList();
+        pushQuestions();
+        closeModal('modal-sets');
+        status.textContent = '「' + name + '」の' + list.length + '問を用意しました。';
+      } else {
+        QuizSetsStore.save(name, list);
+        notice.textContent = '「' + name + '」の' + list.length + '問を保存しました。';
+        refreshSets();
+      }
+      document.getElementById('import-file').value = '';
+      document.getElementById('import-name').value = '';
+    } catch (error) { notice.textContent = error.message; }
+  }
+  document.getElementById('btn-do-import').addEventListener('click', () => importFile(false));
+  document.getElementById('btn-import-to-list').addEventListener('click', () => importFile(true));
 
-  document.getElementById('btn-import-to-list').addEventListener('click', async () => {
-    const notice = document.getElementById('import-notice');
-    const obj = await parseImportFile();
-    if (!obj) { notice.textContent = 'JSONファイルを選択するか、形式を確認してください。'; return; }
-    questions = QuizSetsStore.normalizeQuestions(obj.questions || []);
-    selectedIdx = -1;
-    pushQuestions();
-    renderQList();
-    loadEditor();
-    notice.textContent = '出題リストに読み込みました。';
-    closeModal('modal-sets');
-  });
-
-  // ===== 効果音設定モーダル =====
   document.getElementById('btn-open-sounds').addEventListener('click', () => {
     openModal('modal-sounds');
     renderSoundConfig();
@@ -487,16 +559,16 @@
       card.innerHTML = `
         <h3>${SOUND_LABELS[key]}</h3>
         <div class="sound-row">
-          <label>モード</label>
-          <select data-role="mode" data-key="${key}">
-            <option value="off"   ${mode === 'off'   ? 'selected' : ''}>無音 (オフ)</option>
-            <option value="synth" ${mode === 'synth' ? 'selected' : ''}>内蔵合成音</option>
-            <option value="local" ${mode === 'local' ? 'selected' : ''}>マイ音源 (このブラウザのみ)</option>
+          <label for="sound-mode-${key}">音源</label>
+          <select id="sound-mode-${key}" aria-label="${SOUND_LABELS[key]}の音源" data-role="mode" data-key="${key}">
+            <option value="off"   ${mode === 'off'   ? 'selected' : ''}>鳴らさない</option>
+            <option value="synth" ${mode === 'synth' ? 'selected' : ''}>内蔵の音</option>
+            <option value="local" ${mode === 'local' ? 'selected' : ''}>自分のファイル</option>
           </select>
           <button class="btn small ghost" type="button" data-role="preview" data-key="${key}">▶ 試聴</button>
         </div>
         <div class="sound-row" data-role="local-row" style="${mode === 'local' ? '' : 'display:none;'}">
-          <label>音源ファイル</label>
+          <span>音源ファイル</span>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span data-role="file-name" style="font-size:12px;color:var(--muted);">${escapeHtml(localName) || '未選択'}</span>
             <input type="file" accept="audio/*" data-role="file" data-key="${key}" style="display:none;">
@@ -566,29 +638,57 @@
   // そのため slider.value と ms を反転して扱う。
   const SPEED_MIN = 40, SPEED_MAX = 600;
   const sliderToMs = (v) => SPEED_MIN + SPEED_MAX - Number(v);
+  const speedLabel = ms => '約' + Math.round(1000 / ms) + '字／秒';
   const msToSlider = (ms) => SPEED_MIN + SPEED_MAX - Number(ms);
 
   speedSlider.addEventListener('input', () => {
-    speedVal.textContent = `${sliderToMs(speedSlider.value)}ms/字`;
+    speedVal.textContent = speedLabel(sliderToMs(speedSlider.value));
   });
   speedSlider.addEventListener('change', () => {
     hostEmit('host:setSpeed', { ms: sliderToMs(speedSlider.value) });
   });
 
+  function startIndex() {
+    if (selectedIdx >= 0 && questions[selectedIdx]) return selectedIdx;
+    if (hostCurrentIndex >= 0 && questions[hostCurrentIndex]) return hostCurrentIndex;
+    return questions.findIndex(q => q.text.trim());
+  }
+  function canStart() {
+    return hostReady && lastState && !titleActive && !lastState.revealing && !lastState.answeringId && !lastState.results;
+  }
+  function updateControls() {
+    const state = lastState || {};
+    const ready = hostReady && !!lastState && !state.results;
+    const idx = startIndex();
+    const start = document.getElementById('btn-start');
+    start.disabled = !canStart() || idx < 0 || !questions[idx].text.trim();
+    start.textContent = idx < 0 ? '出題する' : '第' + ((state.qNumber || 0) + 1) + '問を出す';
+    document.getElementById('btn-correct').disabled = !ready || !state.answeringId;
+    document.getElementById('btn-wrong').disabled = !ready || !state.answeringId;
+    document.getElementById('btn-resume').disabled = !ready || state.revealing || !!state.answeringId || state.questionSettled || !(state.revealIndex > 0 && state.revealIndex < state.questionLength);
+    document.getElementById('btn-next').disabled = !ready || !!state.answeringId || !(state.qNumber > 0 && state.currentIndex >= 0 && state.currentIndex + 1 < questions.length);
+    document.getElementById('btn-reveal-answer').disabled = !ready || !!state.answeringId || !state.buzzOpen;
+    document.getElementById('btn-show-results').disabled = !ready || !!state.answeringId || !(state.players && state.players.length);
+    document.getElementById('btn-add-question').disabled = questions.length >= 200;
+    document.getElementById('btn-save-set').disabled = !questions.length;
+    document.getElementById('btn-clear-questions').disabled = !questions.length;
+    document.getElementById('btn-shuffle-questions').disabled = questions.length < 2;
+    const prompt = document.getElementById('stage-prompt');
+    prompt.hidden = !!(state.buzzOpen || state.revealing || state.answeringId || state.revealIndex > 0 || titleActive);
+    prompt.textContent = idx >= 0 && questions[idx].text.trim() ? '出題予定　' + questions[idx].text : questions.length ? '問題文を入力してください。' : 'まだ問題がありません。';
+    const key = currentAnswer || questions[idx];
+    document.getElementById('answer-key').hidden = !key || !key.answer;
+    document.getElementById('answer-key-value').textContent = key ? key.answer : '';
+    document.getElementById('prepare-first').hidden = prompt.hidden || !!questions.length;
+  }
   document.getElementById('btn-start').addEventListener('click', () => {
+    const index = startIndex();
+    if (!canStart() || index < 0) return;
     unlockSound();
     readEditorFieldsIntoModel();
-    if (selectedIdx >= 0) {
-      pushQuestions(() => hostStartQuestionAt(selectedIdx));
-    } else {
-      // フリー入力（リスト未使用）想定: テキストフィールドの内容で
-      const txt = editText.value;
-      if (!txt) { alert('問題を選択するか、編集欄に入力してください。'); return; }
-      hostEmit('host:setQuestionText', { text: txt }, () => {
-        hostStartQuestionFree();
-      });
-    }
+    pushQuestions(ok => { if (ok) hostStartQuestionAt(index); });
   });
+  document.getElementById('btn-reveal-answer').addEventListener('click', () => hostEmit('host:showExplanation'));
   document.getElementById('btn-resume').addEventListener('click', () => {
     unlockSound();
     hostEmit('host:resumeQuestion');
@@ -606,14 +706,18 @@
     hostEmit('host:wrong');
   });
   document.getElementById('btn-reset-scores').addEventListener('click', () => {
-    if (!confirm('スコアを 0 にし、問題数（第○問）もリセットします。\nお助けアイテムの種類を再度変更できるようになります。よろしいですか？')) return;
+    if (!confirm('全員の得点を0に戻しますか？')) return;
     hostEmit('host:resetScores');
   });
 
   document.getElementById('btn-home').addEventListener('click', () => {
-    if (!confirm('ホーム画面に戻ります。この部屋は閉じられ、参加者全員が退出します。よろしいですか？')) return;
-    sessionStorage.removeItem('hostRoomCode');
-    location.href = '/';
+    if (!confirm('部屋を閉じると、全員が退出して今回の得点は消えます。終了しますか？')) return;
+    hostEmit('host:closeRoom', {}, (res) => {
+      if (!res || !res.ok) { status.textContent = '終了を確認できませんでした。接続を確認してください。'; return; }
+      sessionStorage.removeItem(tokenKey);
+      sessionStorage.removeItem('hostRoomCode');
+      location.replace('/');
+    });
   });
 
   // ===== お助けアイテム（主催者設定） =====
@@ -645,13 +749,8 @@
   function renderHostItemsConfig() {
     if (!hostItemsConfig || !window.ITEM_CATALOG || !itemsEnabledEl) return;
     const locked = hostItemsState.configLocked;
-    const local = readLocalItemsConfigFromDom();
-    const enabled = locked ? hostItemsState.enabled : local.master;
-    const enabledIds = (!locked && local.ids.length)
-      ? local.ids
-      : (hostItemsState.enabledIds || []);
-    hostItemsState.enabled = enabled;
-    if (!locked && local.ids.length) hostItemsState.enabledIds = local.ids.slice();
+    const enabled = hostItemsState.enabled;
+    const enabledIds = hostItemsState.enabledIds;
 
     itemsEnabledEl.checked = enabled;
     itemsEnabledEl.disabled = locked;
@@ -663,8 +762,9 @@
     if (checkAllBtn) checkAllBtn.disabled = bulkDisabled;
     if (checkNoneBtn) checkNoneBtn.disabled = bulkDisabled;
 
+    document.getElementById('item-options').hidden = !enabled;
     itemsLockNote.textContent = locked
-      ? '🔒 第1問開始後は種類の変更不可。配布は下の「アイテム配布」から問題の合間に行えます。'
+      ? '種類は第1問の開始時に確定します。問題の合間に配布できます。'
       : '使う種類を選び、問題の合間に下の「アイテム配布」で配ってください。';
     hostItemsConfig.innerHTML = '';
     window.ITEM_CATALOG.forEach(def => {
@@ -704,7 +804,7 @@
   }
   function syncHostItemsFromState(state) {
     if (!state) return;
-    if (state.itemsEnabled === true) hostItemsState.enabled = true;
+    hostItemsState.enabled = state.itemsEnabled === true;
     if (state.itemsConfigLocked === false) {
       hostItemsState.configLocked = false;
       renderHostItemsConfig();
@@ -751,20 +851,11 @@
     }, (res) => {
       if (res && !res.ok) {
         alert('出題できませんでした。問題リストを確認してください。');
+      } else if (res && res.ok) {
+        stage.setAttribute('tabindex', '-1');
+        stage.focus({ preventScroll: true });
+        stage.scrollIntoView({ block: 'start' });
       }
-    });
-  }
-  function hostStartQuestionFree() {
-    if (!roomCode) {
-      alert('部屋がまだありません。ページを再読み込みするか、しばらく待ってから出題してください。');
-      return;
-    }
-    hostItemsState.enabled = !!(itemsEnabledEl && itemsEnabledEl.checked);
-    const cfg = getHostItemsConfigPayload();
-    hostEmit('host:setSpeed', { ms: sliderToMs(speedSlider.value) });
-    hostEmit('host:startQuestion', {
-      itemsEnabled: cfg.itemsEnabled,
-      enabledIds: cfg.enabledIds
     });
   }
   if (itemsEnabledEl) {
@@ -778,7 +869,10 @@
     });
   }
   if (hostItemsConfig) {
-    hostItemsConfig.addEventListener('change', () => pushHostItemsConfig());
+    hostItemsConfig.addEventListener('change', () => {
+      hostItemsState.enabledIds = readLocalItemsConfigFromDom().ids;
+      pushHostItemsConfig();
+    });
   }
   const itemsCheckAllBtn = document.getElementById('items-check-all');
   const itemsCheckNoneBtn = document.getElementById('items-check-none');
@@ -803,19 +897,9 @@
   socket.on('itemHostState', (st) => {
     if (!st) return;
     const locked = st.configLocked === true;
-    const local = readLocalItemsConfigFromDom();
     hostItemsState.configLocked = locked;
-    if (st.enabled === true) hostItemsState.enabled = true;
-    else if (locked) hostItemsState.enabled = false;
-    else if (!local.master) hostItemsState.enabled = false;
-
-    if (Array.isArray(st.enabledIds) && st.enabledIds.length) {
-      hostItemsState.enabledIds = st.enabledIds;
-    } else if (!locked && local.ids.length) {
-      hostItemsState.enabledIds = local.ids.slice();
-    } else {
-      hostItemsState.enabledIds = Array.isArray(st.enabledIds) ? st.enabledIds : [];
-    }
+    hostItemsState.enabled = !!st.enabled;
+    hostItemsState.enabledIds = Array.isArray(st.enabledIds) ? st.enabledIds : [];
     renderHostItemsConfig();
     if (hostItemFeed && Array.isArray(st.feed)) {
       hostItemFeed.innerHTML = '';
@@ -937,11 +1021,7 @@
   // ===== 結果発表 =====
   const resultsBackdrop = document.getElementById('results-backdrop');
   const podiumEl = document.getElementById('podium');
-  const confettiEl = document.getElementById('confetti');
-  const resultsSuspense = document.getElementById('results-suspense');
   const resultsActions = document.getElementById('results-actions');
-  const resultsTitle = document.getElementById('results-title');
-  let resultsAnimToken = 0; // アニメ進行中の識別。closeで打ち切り
   document.getElementById('btn-show-results').addEventListener('click', () => {
     unlockSound();
     hostEmit('host:showResults');
@@ -973,7 +1053,8 @@
   });
   function updateShowScoreButton(state) {
     const enabled = state.showScoreToPlayers === true;
-    btnToggleShowScore.textContent = enabled ? '👁 スコア表示: ON' : '🙈 スコア表示: OFF';
+    btnToggleShowScore.textContent = enabled ? '参加者の得点表示：あり' : '参加者の得点表示：なし';
+    btnToggleShowScore.setAttribute('aria-pressed', String(enabled));
     btnToggleShowScore.classList.toggle('active-toggle', enabled);
   }
 
@@ -991,56 +1072,22 @@
     return tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable;
   }
   document.addEventListener('keydown', (e) => {
-    if (isInputFocused()) return;
-    // モーダル開いてる時は無効
-    if (document.querySelector('.modal-backdrop.open') || resultsBackdrop.classList.contains('open')) return;
-    const key = e.key;
-    if (key === '?' || key === '/') { e.preventDefault(); openModal('modal-shortcuts'); return; }
-    if (key === 'o' || key === 'O' || key === '1') { e.preventDefault(); unlockSound(); hostEmit('host:correct'); return; }
-    if (key === 'x' || key === 'X' || key === '2') { e.preventDefault(); unlockSound(); hostEmit('host:wrong'); return; }
-    if (key === 'n' || key === 'N') { e.preventDefault(); unlockSound(); hostEmit('host:nextQuestion'); return; }
-    if (key === 'r' || key === 'R') {
-      // 現在の問題を最初から流す
-      e.preventDefault(); unlockSound();
-      if (lastState && lastState.currentIndex >= 0) {
-        readEditorFieldsIntoModel();
-        pushQuestions(() => hostStartQuestionAt(lastState.currentIndex));
-      }
-      return;
-    }
-    if (key === 's' || key === 'S') {
+    if (isInputFocused() || e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || !hostReady || document.querySelector('dialog[open]')) return;
+    if (e.key === ' ' && e.target.closest('button, a, summary')) return;
+    const key = e.key.toLowerCase();
+    let target = ({ '?': 'btn-shortcuts', '/': 'btn-shortcuts', o: 'btn-correct', '1': 'btn-correct', x: 'btn-wrong', '2': 'btn-wrong', n: 'btn-next', s: 'btn-shuffle-questions' })[key];
+    if (key === 'r' && canStart() && lastState.currentIndex >= 0) {
       e.preventDefault();
-      document.getElementById('btn-shuffle-questions').click();
+      hostStartQuestionAt(lastState.currentIndex);
       return;
     }
-    if (key === ' ' || key === 'Spacebar') {
-      e.preventDefault(); unlockSound();
-      // 状況に応じてスマートに切替
-      if (!lastState) return;
-      if (lastState.revealing) {
-        // 進行中 → 何もしない（必要なら Pause だが現在仕様外）
-        return;
-      }
-      // 自動進行待ちなら次へ
-      if (lastState.autoAdvanceDeadline) {
-        hostEmit('host:nextQuestion');
-        return;
-      }
-      // 出題完了済みなら次へ
-      if (lastState.questionLength > 0 && lastState.revealIndex >= lastState.questionLength) {
-        hostEmit('host:nextQuestion');
-        return;
-      }
-      // 早押しで停止中 → 続きを流す
-      if (lastState.questionLength > 0 && lastState.revealIndex < lastState.questionLength) {
-        hostEmit('host:resumeQuestion');
-        return;
-      }
-      // それ以外（待機中）→ 選択中の問題を出題
-      if (selectedIdx >= 0) {
-        readEditorFieldsIntoModel();
-        pushQuestions(() => hostStartQuestionAt(selectedIdx));
-      }
+    if (key === ' ' && lastState && !lastState.answeringId && !lastState.revealing) {
+      target = !document.getElementById('btn-resume').disabled ? 'btn-resume' :
+        (lastState.questionSettled || lastState.autoAdvanceDeadline) && !document.getElementById('btn-next').disabled ? 'btn-next' : 'btn-start';
+    }
+    if (target && !document.getElementById(target).disabled) {
+      e.preventDefault();
+      document.getElementById(target).click();
     }
   });
 
@@ -1050,6 +1097,8 @@
     syncHostItemsFromState(state);
     renderHostGrantPanel();
     document.getElementById('room-code').textContent = state.code;
+    hostCurrentIndex = state.currentIndex;
+    updateControls();
 
     playerCount.textContent = state.players.length;
     playersList.innerHTML = '';
@@ -1090,10 +1139,17 @@
     else renderQList();
     if (sliderToMs(speedSlider.value) !== state.revealSpeed) {
       speedSlider.value = msToSlider(state.revealSpeed);
-      speedVal.textContent = `${state.revealSpeed}ms/字`;
+      speedVal.textContent = speedLabel(state.revealSpeed);
     }
+    if (state.answeringId) phaseLabel.textContent = '回答中';
+    else if (state.questionSettled) phaseLabel.textContent = '判定終了';
+    else if (state.buzzOpen && !state.revealing) phaseLabel.textContent = '早押し受付中';
     updateAnswerBanner(state);
     updateAutoBanner(state);
+    if (state.results && !resultsBackdrop.open) showResults(state.results, false);
+    if (!state.results && resultsBackdrop.open) closeModal('results-backdrop');
+    if (state.explanation) showExplanation(state.explanation);
+    else hideExplanationBanner();
   });
 
   socket.on('host:state', (h) => {
@@ -1120,6 +1176,8 @@
     phaseLabel.textContent = '早押し受付';
   });
   socket.on('questionStart', ({ qIndex, qNumber }) => {
+    currentAnswer = questions[qIndex] ? { ...questions[qIndex] } : null;
+    document.getElementById('answer-key').open = false;
     if (typeof qNumber === 'number' && qNumber >= 1) {
       hostItemsState.configLocked = true;
       renderHostItemsConfig();
@@ -1145,6 +1203,7 @@
     }
     // 「第N問」の大きなタイトル演出。タイトル終了までは reveal をバッファに溜める。
     showTitleOverlay(qNumber);
+    updateControls();
     if (typeof qNumber === 'number' && qNumber > 0) {
       qIndexEl.textContent = `第${toFullWidth(qNumber)}問`;
     } else {
@@ -1155,13 +1214,16 @@
     caretEl.style.display = 'inline-block'; stage.classList.remove('paused');
     phaseLabel.textContent = '出題中';
   });
-  socket.on('questionPrepared', () => {
+  socket.on('questionPrepared', ({ index } = {}) => {
+    currentAnswer = null;
+    if (Number.isInteger(index) && questions[index]) { selectedIdx = hostCurrentIndex = index; loadEditor(); }
     typedEl.textContent = '';
     caretEl.style.display = 'none';
     clearRevealQueue();
     phaseLabel.textContent = '次の問題';
   });
   socket.on('nextQuestion', () => {
+    currentAnswer = null;
     typedEl.textContent = '';
     caretEl.style.display = 'none';
     clearRevealQueue();
@@ -1189,8 +1251,8 @@
     else { QuizSound.play('wrong'); flashColor('wrong'); }
   });
   socket.on('roomClosed', () => {
-    alert('部屋が閉じられました。');
-    location.href = '/';
+    sessionStorage.removeItem(tokenKey);
+    unavailable('この部屋は終了しました。', true);
   });
 
   // 自動進行
@@ -1206,37 +1268,23 @@
     document.getElementById('explanation-banner').classList.remove('show');
   }
   // 解説（正解/不正解の判定後のみサーバーから送られる）
-  socket.on('showExplanation', ({ answer, explanation }) => {
-    if (lastState && lastState.revealing) return;
-    if (titleActive) return;
+  function showExplanation({ answer, explanation }) {
     const ans = (answer || '').trim();
     const exp = (explanation || '').trim();
     if (!ans && !exp) return;
     document.getElementById('exp-answer').textContent = ans ? `正解: ${ans}` : '';
     document.getElementById('exp-text').textContent = exp;
     document.getElementById('explanation-banner').classList.add('show');
-  });
+  }
+  socket.on('showExplanation', showExplanation);
   socket.on('hideExplanation', hideExplanationBanner);
 
   // 結果発表
-  socket.on('showResults', ({ players }) => {
-    animateResults(players);
-  });
-  socket.on('hideResults', () => {
-    resultsAnimToken++;
-    QuizSound.stopResultsBuildup();
-    resultsBackdrop.classList.remove('open');
-    confettiEl.innerHTML = '';
-  });
-  // もう一度クイズが押されたとき
+  socket.on('showResults', ({ players }) => showResults(players, true));
+  socket.on('hideResults', () => closeModal('results-backdrop'));
   socket.on('quizReplayed', () => {
-    resultsAnimToken++;
-    QuizSound.stopResultsBuildup();
-    resultsBackdrop.classList.remove('open');
-    confettiEl.innerHTML = '';
-    resultsActions.style.display = 'none';
-    resultsSuspense.classList.remove('animating');
-    resultsSuspense.innerHTML = '';
+    currentAnswer = null;
+    closeModal('results-backdrop');
     typedEl.textContent = '';
     caretEl.style.display = 'none';
     phaseLabel.textContent = '待機中';
@@ -1266,7 +1314,7 @@
   const titleOverlay = document.getElementById('title-overlay');
   let titleTimer1 = null, titleTimer2 = null;
   function showTitleOverlay(qNumber) {
-    if (!titleOverlay) return;
+    if (!titleOverlay || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     if (titleTimer1) clearTimeout(titleTimer1);
     if (titleTimer2) clearTimeout(titleTimer2);
     const n = (typeof qNumber === 'number' && qNumber > 0) ? qNumber : 1;
@@ -1282,6 +1330,7 @@
     titleTimer2 = setTimeout(() => {
       titleOverlay.classList.remove('show', 'fading');
       titleActive = false;
+      updateControls();
       // 溜まっていた文字をリビール速度で順に流す
       startRevealReplayIfNeeded();
       caretEl.style.display = 'inline-block';
@@ -1301,26 +1350,28 @@
       rankingList.appendChild(li);
     });
     if (!state.buzzes.length) {
-      rankingList.innerHTML = '<li style="grid-template-columns:1fr;color:var(--muted);">— まだ早押しはありません —</li>';
+      rankingList.innerHTML = '<li style="grid-template-columns:1fr;color:var(--muted);">押した人から順に表示されます。</li>';
     }
   }
   function renderScoreboard(state) {
     scoreList.innerHTML = '';
     if (!state.players.length) {
-      scoreList.innerHTML = '<li style="grid-template-columns:1fr;color:var(--muted);">— 参加者なし —</li>';
+      scoreList.innerHTML = '<li style="grid-template-columns:1fr;color:var(--muted);">参加者が入室すると表示されます。</li>';
       return;
     }
     const sorted = [...state.players].sort((a, b) => (b.score || 0) - (a.score || 0));
+    let rank = 0;
     sorted.forEach((p, i) => {
+      if (!i || sorted[i - 1].score !== p.score) rank = i + 1;
       const li = document.createElement('li');
       li.innerHTML = `
-        <span class="pos">${i + 1}</span>
+        <span class="pos">${rank}</span>
         <span class="nick">${escapeHtml(p.nickname)}</span>
         <span class="score">
           <span style="margin-right:6px;">${p.score || 0}</span>
           <span class="ctrls">
-            <button class="btn small ghost" data-act="dec" data-id="${p.id}">-1</button>
-            <button class="btn small ghost" data-act="inc" data-id="${p.id}">+1</button>
+            <button class="btn small ghost" aria-label="${escapeAttr(p.nickname)}を1点減点" data-act="dec" data-id="${p.id}">-1</button>
+            <button class="btn small ghost" aria-label="${escapeAttr(p.nickname)}に1点加点" data-act="inc" data-id="${p.id}">+1</button>
           </span>
         </span>`;
       scoreList.appendChild(li);
@@ -1391,122 +1442,27 @@
     setTimeout(() => flash.classList.remove(kind), 700);
   }
 
-  // ===== 表彰台 / 紙吹雪 =====
-  function renderPodium(players) {
-    podiumEl.innerHTML = '';
-    if (!players || players.length === 0) {
-      podiumEl.innerHTML = '<p class="muted-note">— 参加者がいません —</p>';
-      return;
-    }
-    const medals = ['🥇', '🥈', '🥉'];
-    const klass = ['gold', 'silver', 'bronze'];
-    players.forEach((p, i) => {
+  function showResults(players, sound) {
+    const sorted = [...players].sort((a, b) => b.score - a.score);
+    let rank = 0;
+    podiumEl.replaceChildren();
+    sorted.forEach((player, i) => {
+      if (i === 0 || sorted[i - 1].score !== player.score) rank = i + 1;
       const row = document.createElement('div');
-      row.className = 'podium-row show ' + (klass[i] || '');
-      const medal = medals[i] || `${i + 1}`;
-      row.innerHTML = `
-        <span class="medal">${medal}</span>
-        <span class="nick">${escapeHtml(p.nickname)}</span>
-        <span class="pts">${p.score}<span style="font-size:14px;color:var(--muted);font-weight:600;"> pt</span></span>`;
+      row.className = 'podium-row show';
+      row.innerHTML = '<span class="medal">' + rank + '位</span><span class="nick">' + escapeHtml(player.nickname) + '</span><span class="pts">' + player.score + '点</span>';
       podiumEl.appendChild(row);
     });
-  }
-
-  // 結果発表のフェーズ演出
-  // 0-3.0s: タイトル + ドラムロール（溜め）
-  // 3.0s : ファンファーレ + ドット消去
-  // 3.0s〜: 下位から順に表彰台がスライドイン
-  // 全表示後: 拍手・歓声 + 紙吹雪 + ボタン表示
-  async function animateResults(players) {
-    const myToken = ++resultsAnimToken;
-    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-    const cancelled = () => myToken !== resultsAnimToken;
-
-    // 初期化
-    podiumEl.innerHTML = '';
-    resultsActions.style.display = 'none';
-    resultsSuspense.classList.add('animating');
-    resultsTitle.classList.remove('shake');
-    confettiEl.innerHTML = '';
-    resultsBackdrop.classList.add('open');
-
-    unlockSound();
-    QuizSound.startResultsBuildup();
-
-    // タイトルポップ後、サスペンス
-    await sleep(3000);
-    if (cancelled()) return;
-
-    // 発表ジャジャーン
-    QuizSound.stopResultsBuildup();
-    QuizSound.playResultsReveal();
-    resultsSuspense.classList.remove('animating');
-    resultsSuspense.innerHTML = '<span class="reveal-text">発表！</span>';
-    resultsTitle.classList.add('shake');
-
-    await sleep(800);
-    if (cancelled()) return;
-
-    // 下位から順にスライドイン
-    if (!players || players.length === 0) {
-      podiumEl.innerHTML = '<p class="muted-note">— 参加者がいません —</p>';
-    } else {
-      const medals = ['🥇', '🥈', '🥉'];
-      const klass = ['gold', 'silver', 'bronze'];
-      // まず空の枠をすべて作成（位置確保）して、下位から show を付ける
-      const rows = players.map((p, i) => {
-        const row = document.createElement('div');
-        row.className = 'podium-row ' + (klass[i] || '');
-        const medal = medals[i] || `${i + 1}`;
-        row.innerHTML = `
-          <span class="medal">${medal}</span>
-          <span class="nick">${escapeHtml(p.nickname)}</span>
-          <span class="pts">${p.score}<span style="font-size:14px;color:var(--muted);font-weight:600;"> pt</span></span>`;
-        podiumEl.appendChild(row);
-        return row;
-      });
-      for (let i = rows.length - 1; i >= 0; i--) {
-        if (cancelled()) return;
-        rows[i].classList.add('show');
-        await sleep(800);
-      }
-    }
-    if (cancelled()) return;
-
-    // お祝い：拍手・紙吹雪
-    QuizSound.playResultsApplause();
-    fireConfetti();
-    await sleep(500);
-    if (cancelled()) return;
+    if (!sorted.length) podiumEl.textContent = '参加者はまだいません。';
     resultsActions.style.display = '';
-    // サスペンス領域を控えめに
-    setTimeout(() => {
-      if (cancelled()) return;
-      resultsSuspense.innerHTML = '';
-    }, 2000);
-  }
-  function fireConfetti() {
-    confettiEl.innerHTML = '';
-    const colors = ['#ff8a1f', '#ffd23f', '#1bb05a', '#e4474a', '#3b82f6', '#a855f7'];
-    const count = 90;
-    for (let i = 0; i < count; i++) {
-      const s = document.createElement('span');
-      s.style.left = (Math.random() * 100) + 'vw';
-      s.style.background = colors[i % colors.length];
-      s.style.animationDuration = (2.5 + Math.random() * 2) + 's';
-      s.style.animationDelay = (Math.random() * 0.6) + 's';
-      s.style.transform = `rotate(${Math.random() * 360}deg)`;
-      s.style.width = (6 + Math.random() * 8) + 'px';
-      s.style.height = (10 + Math.random() * 10) + 'px';
-      confettiEl.appendChild(s);
-    }
-    setTimeout(() => { confettiEl.innerHTML = ''; }, 6000);
+    openModal('results-backdrop');
+    if (sound) QuizSound.playResultsReveal();
   }
 
   // ===== リアクション =====
   const reactionLayer = document.getElementById('reaction-layer');
   function spawnReaction(emoji, nickname) {
-    if (!emoji) return;
+    if (!emoji || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const s = document.createElement('div');
     s.className = 'reaction-fly';
     s.textContent = emoji;

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>会場投影｜早押しクイズ</title>
+  <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/player.css">
+</head>
+<body class="seat-page audience-page">
+  <header class="site-header"><div class="site-header-inner">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>早押しクイズ</a>
+    <div class="seat-nav"><button type="button" id="fullscreen">全画面表示</button></div>
+  </div></header>
+  <main class="seat-frame">
+    <header class="seat-heading"><h1>会場投影</h1><div class="room-stamp" id="aud-room" hidden>部屋番号 <b id="room-code"></b></div></header>
+    <p class="connection-note" id="connection" role="status"></p>
+    <form class="aud-entry" id="watch-form" hidden>
+      <label for="room-input">部屋番号（4桁）</label>
+      <div><input id="room-input" name="code" type="text" inputmode="numeric" autocomplete="off" required><button class="btn" type="submit">投影する</button></div>
+    </form>
+    <div id="broadcast" hidden>
+      <div class="aud-grid">
+        <section class="question-column" aria-label="問題と回答">
+          <div class="question-board aud-board"><div class="board-top"><span id="q-index">問題</span><span id="phase-label"></span></div>
+            <p id="board-wait" class="board-wait">最初の問題を待っています。</p><div id="question" class="aud-question"></div>
+          </div>
+          <p class="seat-timer" id="aud-answer" hidden><span id="aud-who"></span><span><b id="aud-timer"></b> 秒</span></p>
+          <p id="judge-note" class="judge-note" role="status" hidden></p>
+          <div id="explanation" class="seat-explanation"><h2>正解と解説</h2><p id="exp-answer"></p><p id="exp-text"></p></div>
+        </section>
+        <aside class="aud-ledger"><section class="seat-list"><h2>早押し順 <small>先着5人</small></h2><ol id="queue"></ol></section>
+          <section class="seat-list" id="scores" hidden><h2>得点</h2><ol id="score-list"></ol></section></aside>
+      </div>
+    </div>
+    <section class="aud-results" id="final-results" hidden><h2>結果発表</h2><ol class="seat-results" id="podium"></ol></section>
+  </main>
+  <script src="/socket.io/socket.io.js"></script><script src="/audience.js"></script>
+</body>
+</html>

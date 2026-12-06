@@ -3,249 +3,277 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>早押しクイズ - 主催者</title>
+  <title>司会席 | 早押しクイズ</title>
   <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/theme.css" />
+  <link rel="stylesheet" href="/host.css" />
 </head>
-<body class="compact-ui">
-  <div class="topbar">
-    <div class="title">早押しクイズ — 主催者</div>
-    <div class="room">部屋 <b id="room-code">----</b> ・ 参加者 <span id="player-count">0</span> 名</div>
-    <div class="actions">
-      <button id="btn-open-sets" class="btn ghost small">問題セット管理</button>
-      <button id="btn-open-sounds" class="btn ghost small">効果音設定</button>
-      <button id="btn-show-results" class="btn small">🏆 結果発表</button>
-      <button id="btn-toggle-show-score" class="btn ghost small" title="参加者にスコア表示の ON/OFF">👁 スコア表示: ON</button>
-      <button id="btn-reset-scores" class="btn ghost small">スコアリセット</button>
-      <button id="btn-shortcuts" class="btn ghost small" title="キーボードショートカット">⌨</button>
-      <a href="/guide.html" class="btn ghost small" title="使い方">📖 使い方</a>
-      <button id="btn-home" class="btn ghost small" type="button">🏠 ホームへ戻る</button>
+<body class="host-page">
+  <a class="host-skip" href="#main">進行席へ移動</a>
+  <header class="topbar">
+    <div class="host-shell header-inner">
+      <span class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>早押しクイズ</span>
+      <nav aria-label="司会用リンク">
+        <a id="audience-link" target="_blank" rel="noopener" hidden>会場に投影する</a>
+        <a href="/guide.html" target="_blank" rel="noopener" aria-label="使い方（新しいタブ）">使い方</a>
+      </nav>
     </div>
-  </div>
-
-  <div class="container">
-    <div class="stage" id="stage">
-      <div class="phase-label" id="phase-label">待機中</div>
-      <div class="q-index" id="q-index"></div>
-      <div class="text-wrap">
-        <span class="typed" id="typed"></span><span class="caret" id="caret" style="display:none;"></span>
+  </header>
+  <main id="main" class="host-shell" tabindex="-1">
+    <div class="host-head">
+      <div>
+        <h1>司会席</h1>
+        <p class="host-status" id="connection-status" role="status">部屋に接続しています…</p>
+        <a href="/" id="recovery-link" hidden>入口へ戻る</a>
       </div>
-      <div class="title-overlay" id="title-overlay">第１問</div>
-    </div>
-
-    <div id="answer-banner-host" class="answer-banner" style="display:none;">
-      <div><span class="who" id="who-host">-</span> さんが回答中</div>
-      <div class="count" id="count-host">10.0</div>
-    </div>
-
-    <div id="auto-banner-host" class="answer-banner" style="display:none;background:linear-gradient(90deg,#fff3cd,#ffe2a3);">
-      <div>次の問題まで</div>
-      <div class="count" id="auto-count-host">30.0</div>
-    </div>
-
-    <div id="explanation-banner" class="explanation-banner">
-      <button class="close-btn" type="button" id="exp-close">×</button>
-      <h4>正解 / 解説</h4>
-      <p class="answer-text" id="exp-answer"></p>
-      <p class="explanation-text" id="exp-text"></p>
-    </div>
-
-    <div class="ranking">
-      <h3>早押しランキング (上位5)</h3>
-      <ol id="ranking-list"></ol>
-    </div>
-
-    <div class="scoreboard">
-      <h3>スコア</h3>
-      <ol id="score-list"></ol>
-    </div>
-
-    <div class="host-grid">
-      <div class="panel">
-        <h3>問題リスト</h3>
-        <div class="row" style="margin-bottom:8px;">
-          <button id="btn-add-question" class="btn small secondary">＋ 新規追加</button>
-          <button id="btn-shuffle-questions" class="btn small ghost" title="出題順をランダム化">🔀 シャッフル</button>
-          <button id="btn-clear-questions" class="btn small ghost">全消去</button>
-          <button id="btn-save-set" class="btn small">この内容をセットとして保存</button>
-        </div>
-        <div id="q-list" class="q-list"></div>
-
-        <h3 class="section-h">選択中の問題</h3>
-        <div id="q-edit" style="display:none;">
-          <label>問題文（出題中に1文字ずつ流れるのはこの欄だけ）</label>
-          <textarea id="edit-text" class="question" placeholder="例: 日本で一番高い山は何でしょう？"></textarea>
-          <label>正解メモ（出題中は表示されません。正解/不正解のあと解説バナーに出ます）</label>
-          <input id="edit-answer" type="text" placeholder="例: 富士山" />
-          <label>配点（この問題に正解した人が獲得する点数。デフォルト 1pt）</label>
-          <input id="edit-points" type="number" min="-99" max="999" step="1" value="1" />
-          <label>解説（出題中は表示されません。正解/不正解のあと解説バナーに出ます）</label>
-          <textarea id="edit-explanation" class="question" style="min-height:70px;" placeholder="例: 標高3,776m。山梨県と静岡県にまたがる。"></textarea>
-        </div>
-        <p id="q-edit-empty" class="muted-note">問題リストから選んで編集してください。</p>
+      <div class="room-ticket">
+        <span>部屋番号</span>
+        <b id="room-code">----</b>
+        <span>
+          <b id="player-count">0</b>人が参加</span>
       </div>
-
-      <div class="panel">
-        <h3>出題コントロール</h3>
-        <div class="row">
-          <button id="btn-start" class="btn">この問題で出題（最初から）</button>
-        </div>
-        <div class="row" style="margin-top:8px;">
-          <button id="btn-resume" class="btn secondary">続きを流す</button>
-          <button id="btn-next" class="btn secondary">次の問題へ（リセット）</button>
-        </div>
-
-        <h3 class="section-h">流れる文字の速さ</h3>
-        <div class="speed-row">
-          <span style="color:var(--muted);font-size:13px;">遅</span>
-          <input type="range" id="speed" min="40" max="600" step="10" value="490" />
-          <span style="color:var(--muted);font-size:13px;">速</span>
-          <span class="val" id="speed-val">150ms/字</span>
-        </div>
-
-        <h3 class="section-h">正誤判定</h3>
-        <div class="row">
-          <button id="btn-correct" class="btn good">正解</button>
-          <button id="btn-wrong" class="btn danger">不正解</button>
-        </div>
-
-        <h3 class="section-h">お助けアイテム</h3>
-        <label class="items-master-toggle">
-          <input type="checkbox" id="items-enabled" />
-          お助けアイテムを使う
-        </label>
-        <p id="items-lock-note" class="muted-note compact-hint"></p>
-        <div class="items-config-actions row" style="gap:8px;margin-bottom:8px;">
-          <button type="button" id="items-check-all" class="btn small ghost">種類をすべてON</button>
-          <button type="button" id="items-check-none" class="btn small ghost">種類をすべてOFF</button>
-        </div>
-        <div id="host-items-config" class="items-config"></div>
-
-        <div id="host-item-grant-panel" class="item-grant-panel" style="display:none;">
-          <h4 class="grant-panel-title">アイテム配布（問題の合間）</h4>
-          <div class="item-grant-row">
-            <label>アイテム
-              <select id="grant-item-select" class="grant-select"></select>
+    </div>
+    <div id="host-workspace" inert>
+      <div class="host-live">
+        <section class="operating" aria-label="出題と判定">
+          <div class="stage" id="stage">
+            <div class="phase-label" id="phase-label">待機中</div>
+            <div class="q-index" id="q-index">
+            </div>
+            <p id="stage-prompt" class="stage-prompt">まだ問題がありません。</p>
+            <button id="prepare-first" type="button" hidden>最初の問題を追加</button>
+            <div class="text-wrap">
+              <span class="typed" id="typed"></span>
+              <span class="caret" id="caret" style="display:none;"></span>
+            </div>
+            <div class="title-overlay" id="title-overlay">第１問</div>
+          </div>
+          <div id="answer-banner-host" class="answer-banner" style="display:none;">
+            <div>
+              <span class="who" id="who-host" role="status">-</span> さんが回答中</div>
+            <div class="count" id="count-host" aria-label="回答の残り秒数">10.0</div>
+          </div>
+          <div id="auto-banner-host" class="answer-banner" style="display:none;">
+            <div>次の問題まで</div>
+            <div class="count" id="auto-count-host">30.0</div>
+          </div>
+          <div id="explanation-banner" class="explanation-banner">
+            <button class="close-btn" type="button" id="exp-close" aria-label="正解と解説を全員の画面で閉じる">×</button>
+            <h4>正解 / 解説</h4>
+            <p class="answer-text" id="exp-answer"></p>
+            <p class="explanation-text" id="exp-text"></p>
+          </div>
+          <details id="answer-key" class="answer-key" hidden>
+            <summary>司会用の正解を確認</summary>
+            <p id="answer-key-value"></p>
+          </details>
+          <div class="judgement" aria-label="正誤判定">
+            <button id="btn-correct" class="btn good" disabled>○ 正解</button>
+            <button id="btn-wrong" class="btn danger" disabled>× 不正解</button>
+          </div>
+          <div class="question-controls">
+            <button id="btn-start" class="btn" disabled>出題する</button>
+            <button id="btn-resume" class="btn ghost" disabled>続きを流す</button>
+            <button id="btn-next" class="btn ghost" disabled>次の問題を用意</button>
+            <button id="btn-reveal-answer" class="btn ghost" disabled>正解を公開</button>
+          </div>
+        </section>
+        <aside class="host-roster" aria-label="参加状況">
+          <div class="ranking">
+            <h3>早押し順</h3>
+            <ol id="ranking-list"></ol>
+          </div>
+          <div class="scoreboard">
+            <h3>得点表</h3>
+            <ol id="score-list"></ol>
+          </div>
+          <button id="btn-show-results" class="btn ghost" disabled>全員に結果を発表</button>
+        </aside>
+      </div>
+      <div class="host-preparation">
+        <section class="panel question-library" id="question-library">
+          <h2>問題の準備</h2>
+          <div class="row" style="margin-bottom:8px;">
+            <button id="btn-add-question" class="btn small secondary">問題を追加</button>
+            <button id="btn-shuffle-questions" class="btn small ghost" title="出題順をランダム化">順番を混ぜる</button>
+            <button id="btn-clear-questions" class="btn small ghost">全問を削除</button>
+            <button id="btn-save-set" class="btn small">セットを保存</button>
+          </div>
+          <div id="q-list" class="q-list">
+          </div>
+          <h3 class="section-h">問題の編集</h3>
+          <div id="q-edit" style="display:none;">
+            <label for="edit-text">問題文</label>
+            <textarea maxlength="2000" id="edit-text" class="question" placeholder="例: 日本で一番高い山は何でしょう？"></textarea>
+            <label for="edit-answer">正解</label>
+            <input maxlength="500" id="edit-answer" type="text" placeholder="例: 富士山" />
+            <label for="edit-points">配点</label>
+            <input id="edit-points" type="number" min="-99" max="999" step="1" value="1" />
+            <label for="edit-explanation">解説（任意）</label>
+            <textarea maxlength="2000" id="edit-explanation" class="question" style="min-height:70px;" placeholder="例: 標高3,776m。山梨県と静岡県にまたがる。"></textarea>
+            <p class="muted-note">正解・解説は、この問題の回答が終わると全員に表示されます。</p>
+          </div>
+          <p id="q-edit-empty" class="muted-note">一覧の「編集」から問題を書き換えられます。</p>
+          <button id="btn-open-sets" class="btn ghost">保存したセットを開く</button>
+        </section>
+        <aside class="host-options">
+          <h2>進行の設定</h2>
+          <details>
+            <summary>文字の速さ・効果音</summary>
+            <label for="speed">問題文を流す速さ</label>
+            <div class="speed-row">
+              <span>遅</span>
+              <input type="range" id="speed" min="40" max="600" step="10" value="490">
+              <span>速</span>
+              <output id="speed-val" for="speed">約7字／秒</output>
+            </div>
+            <button id="btn-open-sounds" class="btn ghost small">効果音を設定</button>
+          </details>
+          <details>
+            <summary>お助けアイテム</summary>
+            <label class="items-master-toggle">
+              <input type="checkbox" id="items-enabled" />
+              お助けアイテムを使う
             </label>
+            <div id="item-options" hidden>
+              <p id="items-lock-note" class="muted-note compact-hint"></p>
+              <div class="items-config-actions row" style="gap:8px;margin-bottom:8px;">
+                <button type="button" id="items-check-all" class="btn small ghost">すべて選ぶ</button>
+                <button type="button" id="items-check-none" class="btn small ghost">選択を外す</button>
+              </div>
+              <div id="host-items-config" class="items-config">
+              </div>
+            </div>
+            <div id="host-item-grant-panel" class="item-grant-panel" style="display:none;">
+              <h4 class="grant-panel-title">アイテム配布（問題の合間）</h4>
+              <div class="item-grant-row">
+                <label>アイテム
+                  <select id="grant-item-select" class="grant-select"></select>
+                </label>
+              </div>
+              <p id="grant-item-desc" class="grant-item-desc"></p>
+              <div class="item-grant-row">
+                <label>配布先（指定用）
+                  <select id="grant-player-select" class="grant-select">
+                    <option value="">— 参加者を選択 —</option>
+                  </select>
+                </label>
+              </div>
+              <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px;">
+                <button type="button" id="btn-grant-random" class="btn small secondary" title="配布先・アイテムともランダム（アイテム欄で種類指定可）">無作為に配る</button>
+                <button type="button" id="btn-grant-exclude" class="btn small secondary" title="上位3名以外へ。アイテムは欄の指定またはランダム">上位3名以外へ</button>
+                <button type="button" id="btn-grant-target" class="btn small good">選んだ人に配る</button>
+              </div>
+            </div>
+            <h3 class="section-h">配布履歴</h3>
+            <div id="host-item-feed" class="item-feed-list">
+            </div>
+          </details>
+          <details>
+            <summary>参加者・得点の設定</summary>
+            <div id="players-list" class="players-list">
+            </div>
+            <button id="btn-toggle-show-score" class="btn ghost small" aria-pressed="true">参加者に得点を表示</button>
+            <button id="btn-reset-scores" class="btn ghost small">全員の得点をリセット</button>
+          </details>
+          <div class="host-utilities">
+            <button id="btn-shortcuts">キーボード操作</button>
+            <button id="btn-home">部屋を閉じる</button>
           </div>
-          <p id="grant-item-desc" class="grant-item-desc"></p>
-          <div class="item-grant-row">
-            <label>配布先（指定用）
-              <select id="grant-player-select" class="grant-select">
-                <option value="">— 参加者を選択 —</option>
-              </select>
-            </label>
-          </div>
-          <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px;">
-            <button type="button" id="btn-grant-random" class="btn small secondary" title="配布先・アイテムともランダム（アイテム欄で種類指定可）">配布先ランダム</button>
-            <button type="button" id="btn-grant-exclude" class="btn small secondary" title="上位3名以外へ。アイテムは欄の指定またはランダム">上位3名以外へ</button>
-            <button type="button" id="btn-grant-target" class="btn small good">選択者に配布</button>
-          </div>
-        </div>
-
-        <h3 class="section-h">📢 お知らせ</h3>
-        <div id="host-item-feed" class="item-feed-list"></div>
-
-        <h3 class="section-h">参加者</h3>
-        <div id="players-list" class="players-list"></div>
+        </aside>
       </div>
     </div>
-
-    <p class="muted-note host-footnote">
-      ・押された瞬間に出題ストップ・10秒カウント開始 / 0で自動不正解 → 次の早押し順位者へ。<br>
-      ・「続きを流す」「最初から」「次の問題」で順位リセット。<br>
-      ・「次の問題へ」を押すとリストの次の問題が自動でセットされます。
-    </p>
-  </div>
-
+  </main>
   <footer class="site-footer">
-    <p class="site-footer-nav"><a href="/terms.html">利用規約</a></p>
+    <p class="site-footer-nav"><a href="/terms.html" target="_blank" rel="noopener">利用規約</a></p>
     <p class="site-footer-copy">早押しクイズ</p>
   </footer>
 
+  <dialog id="name-dialog" class="modal-backdrop" aria-labelledby="name-title">
+    <form class="modal" id="set-name-form">
+      <h2 id="name-title">問題セットを保存</h2>
+      <label for="set-name">セット名</label>
+      <input id="set-name" maxlength="80" required type="text" autocomplete="off">
+      <p id="save-feedback" role="status"></p>
+      <div class="close-row"><button type="button" class="btn ghost" data-close-modal="name-dialog">取消</button><button type="submit" class="btn">保存</button></div>
+    </form>
+  </dialog>
+
   <!-- ===== 問題セット管理モーダル ===== -->
-  <div id="modal-sets" class="modal-backdrop" role="dialog" aria-modal="true">
+  <dialog id="modal-sets" aria-label="問題セット" class="modal-backdrop" role="dialog" aria-modal="true">
     <div class="modal">
       <h2>問題セット管理</h2>
       <div class="tabs">
-        <div class="tab active" data-tab="list">保存済みセット</div>
-        <div class="tab" data-tab="import">インポート</div>
+        <button type="button" class="tab active" aria-pressed="true" data-tab="list">保存したセット</button>
+        <button type="button" class="tab" aria-pressed="false" data-tab="import">ファイルから開く</button>
       </div>
 
       <div class="tab-pane" data-pane="list">
         <button id="btn-refresh-sets" class="btn small ghost" type="button">更新</button>
         <div id="set-list" class="set-list" style="margin-top:10px;"></div>
         <p class="muted-note" style="margin-top:10px;">
-          ・保存データは<strong>このブラウザ内のみ</strong>（サーバーには送信しません）。<br>
-          ・「読込」で現在のリストに置き換えます。「エクスポート」は JSON をダウンロードします。
+          セットはこのブラウザに保存されます。別の端末で使うときは、ファイルを書き出してください。
         </p>
       </div>
 
       <div class="tab-pane" data-pane="import" style="display:none;">
-        <label>セット名（任意・空ならファイル名から）</label>
-        <input id="import-name" type="text" placeholder="例: 雑学クイズ Vol.1" />
-        <label>JSONファイル（エクスポートした形式・旧版の画像フィールドは無視されます）</label>
+        <label for="import-name">セット名（任意）</label>
+        <input maxlength="80" id="import-name" type="text" placeholder="例: 雑学クイズ Vol.1" />
+        <label for="import-file">問題セットのファイル（JSON・200問まで）</label>
         <input id="import-file" type="file" accept="application/json" />
         <div class="row" style="margin-top:10px;">
           <button id="btn-do-import" class="btn">ブラウザに保存</button>
-          <button id="btn-import-to-list" class="btn secondary" type="button">リストに直接読込</button>
+          <button id="btn-import-to-list" class="btn secondary" type="button">今回の出題に使う</button>
         </div>
-        <p id="import-notice" class="muted-note"></p>
+        <p role="status" id="import-notice" class="muted-note"></p>
       </div>
 
       <div class="close-row">
         <button class="btn ghost" data-close-modal="modal-sets">閉じる</button>
       </div>
     </div>
-  </div>
+  </dialog>
 
   <!-- ===== 効果音設定モーダル ===== -->
-  <div id="modal-sounds" class="modal-backdrop" role="dialog" aria-modal="true">
+  <dialog id="modal-sounds" aria-label="効果音" class="modal-backdrop" role="dialog" aria-modal="true">
     <div class="modal">
-      <h2>効果音設定（このブラウザのみ）</h2>
+      <h2>効果音</h2>
       <p class="muted-note">
-        ・効果音は <b>主催者のこのブラウザでのみ</b> 再生されます。<br>
-        ・参加者の画面では一切音は鳴りません（対面プレイならスピーカーで全員に届きます）。<br>
-        ・ファイルは <b>このブラウザ内 (IndexedDB)</b> にのみ保存され、サーバには送信されません。<br>
-        ・効果音ラボ・OtoLogic 等の素材は、お手元にダウンロードしたものを「マイ音源」モードで読み込んでお使いください。
+        音は司会の端末で鳴ります。手元の音源を選ぶと、このブラウザで次回も使えます。
       </p>
       <div id="sounds-config" class="sound-grid"></div>
       <div class="close-row">
         <button class="btn ghost" data-close-modal="modal-sounds">閉じる</button>
       </div>
     </div>
-  </div>
+  </dialog>
 
   <div id="flash" class="flash"></div>
 
   <!-- ===== 結果発表モーダル ===== -->
-  <div id="results-backdrop" class="results-backdrop" role="dialog" aria-modal="true">
+  <dialog id="results-backdrop" aria-label="結果発表" class="results-backdrop" role="dialog" aria-modal="true">
     <div class="results-modal">
-      <h2 id="results-title">🏆 結果発表</h2>
-      <div id="results-suspense" class="results-suspense">
-        <span class="suspense-dots">
-          <span></span><span></span><span></span>
-        </span>
-      </div>
+      <h2 id="results-title">結果発表</h2>
       <div id="podium" class="podium"></div>
       <div class="results-actions" id="results-actions" style="display:none;">
-        <button id="btn-replay-quiz" class="btn good">🔁 もう一度クイズ</button>
+        <button id="btn-replay-quiz" class="btn good">同じ問題でもう一度</button>
         <button id="btn-results-close" class="btn ghost">閉じる</button>
       </div>
     </div>
-  </div>
-  <div id="confetti" class="confetti"></div>
+  </dialog>
   <div id="reaction-layer" class="reaction-layer"></div>
 
   <!-- ===== ショートカットモーダル ===== -->
-  <div id="modal-shortcuts" class="modal-backdrop" role="dialog" aria-modal="true">
+  <dialog id="modal-shortcuts" aria-label="キーボード操作" class="modal-backdrop" role="dialog" aria-modal="true">
     <div class="modal">
-      <h2>⌨ キーボードショートカット</h2>
+      <h2>キーボード操作</h2>
       <p class="muted-note">入力欄にフォーカスがあるときは無効になります。</p>
       <div class="shortcut-help" style="margin-top:10px;">
         <div><kbd>Space</kbd> 状況に応じて：出題開始 / 続きを流す / 次の問題へ</div>
         <div><kbd>O</kbd> または <kbd>1</kbd> 正解</div>
         <div><kbd>X</kbd> または <kbd>2</kbd> 不正解</div>
-        <div><kbd>N</kbd> 次の問題へ（リセット）</div>
+        <div><kbd>N</kbd> 次の問題を用意</div>
         <div><kbd>R</kbd> 現在の問題を最初から流す</div>
         <div><kbd>S</kbd> シャッフル（問題順をランダム化）</div>
         <div><kbd>?</kbd> このショートカット一覧を表示</div>
@@ -254,7 +282,7 @@
         <button class="btn ghost" data-close-modal="modal-shortcuts">閉じる</button>
       </div>
     </div>
-  </div>
+  </dialog>
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="/sound.js"></script>

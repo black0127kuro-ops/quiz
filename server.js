@@ -101,6 +101,7 @@ app.get('/guide', (_req, res) => sendPublicHtml(res, 'guide.html'));
 app.get('/terms', (_req, res) => sendPublicHtml(res, 'terms.html'));
 app.get('/host', (_req, res) => sendPublicHtml(res, 'host.html'));
 app.get('/player', (_req, res) => sendPublicHtml(res, 'player.html'));
+app.get('/audience', (_req, res) => sendPublicHtml(res, 'audience.html'));
 
 // ----------------------------------------------------------------------
 // レート制限（メモリ内・単一プロセス向け）
@@ -109,7 +110,7 @@ const rateBuckets = new Map();
 function clientIpFromSocket(socket) {
   const h = socket.handshake.headers || {};
   const xf = h['x-forwarded-for'];
-  if (typeof xf === 'string' && xf.length) return xf.split(',')[0].trim();
+  if (app.get('trust proxy') && typeof xf === 'string' && xf.length) return xf.split(',')[0].trim();
   return socket.handshake.address || 'unknown';
 }
 function checkRateLimit(key, max, windowMs) {
@@ -138,7 +139,7 @@ function sanitizeNickname(raw) {
 }
 
 function sanitizeQuestions(arr) {
-  return (arr || []).slice(0, 200).map(q => ({
+  return (Array.isArray(arr) ? arr : []).slice(0, 200).filter(q => q && typeof q === 'object').map(q => ({
     id: typeof q.id === 'string' && q.id ? q.id.slice(0, 32) : crypto.randomBytes(6).toString('hex'),
     text: String(q.text || '').slice(0, 2000),
     answer: String(q.answer || '').slice(0, 500),
@@ -151,13 +152,15 @@ function sanitizeQuestions(arr) {
 // 部屋管理
 // ----------------------------------------------------------------------
 const rooms = new Map();
+const RECONNECT_GRACE_MS = 60000;
 
 function generateRoomCode() {
-  for (let i = 0; i < 50; i++) {
-    const code = String(Math.floor(1000 + Math.random() * 9000));
+  const first = crypto.randomInt(9000);
+  for (let offset = 0; offset < 9000; offset++) {
+    const code = String(1000 + (first + offset) % 9000);
     if (!rooms.has(code)) return code;
   }
-  return String(1000 + (Date.now() % 9000));
+  throw new Error('No room codes available');
 }
 
 function makeRoom(hostSocketId) {
@@ -165,7 +168,13 @@ function makeRoom(hostSocketId) {
   const room = {
     code,
     hostId: hostSocketId,
-    players: new Map(), // socketId -> { nickname, score, joinedAt }
+    hostToken: crypto.randomBytes(32).toString('hex'),
+    hostExpiry: null,
+    players: new Map(), // stable public playerId -> participant, including transient connection information
+    results: null,
+    explanation: null,
+    questionSettled: false,
+    activeQuestion: null,
 
     // ホストが編集中の問題リスト
     questions: [],
@@ -230,6 +239,7 @@ function parseItemsEnabled(v) {
 
 /** 出題開始時：チェック状態をそのまま反映（種類が空ならデフォルトプール） */
 function applyHostItemsConfigForStart(room, { itemsEnabled, enabledIds } = {}) {
+  if (room.itemsConfigLocked) return;
   if (itemsEnabled === true || itemsEnabled === 'true') {
     room.itemsEnabled = true;
   } else if (itemsEnabled !== undefined) {
@@ -654,18 +664,29 @@ function syncAllItemInventories(room) {
   }
 }
 
-function publicState(room) {
+function isBuzzOpen(room) {
+  return !!(room.hostId && room.questionStartedAt && !room.questionSettled && !room.results && room.buzzes.length < 5);
+}
+
+function publicState(room, forHost = false) {
+  const showScores = forHost || room.showScoreToPlayers;
   return {
     code: room.code,
     hostConnected: !!room.hostId,
+    buzzOpen: isBuzzOpen(room),
+    questionSettled: room.questionSettled,
+    results: room.results,
+    explanation: room.explanation,
     players: Array.from(room.players.entries()).map(([id, p]) => ({
       id,
       nickname: p.nickname,
-      score: p.score
+      connected: !!p.socketId,
+      ...(showScores ? { score: p.score } : {})
     })),
     revealIndex: room.revealIndex,
     revealSpeed: room.revealSpeed,
     revealing: room.revealing,
+    questionStartedAt: room.questionStartedAt,
     questionLength: room.question.length,
     questionVisible: room.question.slice(0, room.revealIndex),
     buzzes: room.buzzes.map(b => ({
@@ -680,8 +701,10 @@ function publicState(room) {
     currentIndex: room.currentIndex,
     questionsCount: room.questions.length,
     qNumber: room.qNumber || 0,
-    askedIds: Array.from(room.askedQuestionIds || []),
-    askedIndices: Array.from(room.askedQuestionIndices || []),
+    ...(forHost ? {
+      askedIds: Array.from(room.askedQuestionIds),
+      askedIndices: Array.from(room.askedQuestionIndices)
+    } : {}),
     showScoreToPlayers: room.showScoreToPlayers === true,
     itemsEnabled: room.itemsEnabled === true,
     itemsConfigLocked: room.itemsConfigLocked === true
@@ -695,8 +718,11 @@ function hostExtraState(room) {
 }
 
 function broadcastState(room) {
-  io.to(room.code).emit('state', publicState(room));
+  const audience = io.to(room.code);
+  if (room.hostId) audience.except(room.hostId).emit('state', publicState(room));
+  else audience.emit('state', publicState(room));
   if (room.hostId) {
+    io.to(room.hostId).emit('state', publicState(room, true));
     io.to(room.hostId).emit('host:state', hostExtraState(room));
     io.to(room.hostId).emit('itemHostState', {
       enabled: room.itemsEnabled === true,
@@ -749,6 +775,7 @@ function startReveal(room) {
       if (room.buzzes.length === 0 && !room.answeringId) {
         scheduleAutoAdvance(room);
       }
+      broadcastState(room);
     }
   };
   room.revealTimer = setInterval(tick, Math.max(20, room.revealSpeed));
@@ -836,6 +863,8 @@ function autoAdvanceToNext(room) {
 const TITLE_INTRO_MS = 1800;
 function startQuestionWithTitle(room) {
   ensureRoomTracking(room);
+  clearPublishedAnswers(room);
+  room.activeQuestion = { ...room.questions[room.currentIndex] };
   // 既存タイマをクリア
   clearRevealTimer(room);
   // questionStartedAt はリビール開始時に確定（タイトル中のバズ受付を防ぐため null のまま）
@@ -850,7 +879,6 @@ function startQuestionWithTitle(room) {
     if (qid) room.askedQuestionIds.add(qid);
   }
   applyItemQueueForQuestion(room);
-  io.to(room.code).emit('hideExplanation');
   const qStartBase = {
     length: room.question.length,
     speed: room.revealSpeed,
@@ -873,6 +901,7 @@ function startQuestionWithTitle(room) {
     });
   }
   if (room.hostId) io.to(room.hostId).emit('questionStart', qStartBase);
+  io.to('watch:' + room.code).emit('questionStart', qStartBase);
   if (room.hostId) io.to(room.hostId).emit('dedenSound');
   // 出題リセット直後の状態を即時ブロードキャスト（古い buzzes/missed を残さない）
   broadcastState(room);
@@ -937,21 +966,18 @@ function handleIncorrect(room, auto = false) {
     startAnswerCountdown(room, next);
   } else {
     // 候補者がいなくなった → 自動進行カウント開始 + 解説送信
-    broadcastState(room);
     sendExplanation(room);
     scheduleAutoAdvance(room);
+    broadcastState(room);
   }
 }
 
 function handleCorrect(room) {
   const winnerId = room.answeringId;
+  if (!winnerId) return;
   stopAllQuestionTimers(room);
-  if (!winnerId) {
-    broadcastState(room);
-    return;
-  }
   // 得点加算（問題ごとの配点を使用、デフォルトは 1pt）
-  const q = room.currentIndex >= 0 ? room.questions[room.currentIndex] : null;
+  const q = room.activeQuestion;
   const pts = (q && Number.isFinite(Number(q.points))) ? Number(q.points) : 1;
   const p = room.players.get(winnerId);
   let bonus = 0;
@@ -984,19 +1010,29 @@ function handleCorrect(room) {
   if (p) p.score = (p.score || 0) + total;
   io.to(room.code).emit('judgement', { type: 'correct', socketId: winnerId, points: total, basePoints: pts, bonus });
   clearRevealTimer(room);
-  broadcastState(room);
   sendExplanation(room);
+  broadcastState(room);
+}
+
+function clearPublishedAnswers(room) {
+  room.activeQuestion = null;
+  room.questionSettled = false;
+  room.explanation = null;
+  if (room.results) io.to(room.code).emit('hideResults');
+  room.results = null;
+  io.to(room.code).emit('hideExplanation');
 }
 
 function sendExplanation(room) {
-  if (room.currentIndex < 0) return;
-  const q = room.questions[room.currentIndex];
+  room.questionSettled = true;
+  const q = room.activeQuestion;
   if (!q) return;
   const payload = {
     answer: q.answer || '',
     explanation: q.explanation || ''
   };
   if (!payload.answer && !payload.explanation) return;
+  room.explanation = payload;
   io.to(room.code).emit('showExplanation', payload);
 }
 
@@ -1018,135 +1054,221 @@ function resolveHostRoom(socket, code) {
   return room;
 }
 
+function clearSocketMembership(socket) {
+  const { roomCode, playerId, role } = socket.data;
+  if (roomCode) socket.leave(roomCode);
+  if (role === 'watch') socket.leave('watch:' + roomCode);
+  if (playerId) socket.leave(playerId);
+  socket.data = {};
+}
+
+function replaceConnection(oldSocketId, socket) {
+  if (!oldSocketId || oldSocketId === socket.id) return;
+  const previous = io.sockets.sockets.get(oldSocketId);
+  if (previous) {
+    clearSocketMembership(previous);
+    previous.emit('sessionReplaced');
+  }
+}
+
+function attachHost(socket, room, ack) {
+  replaceConnection(room.hostId, socket);
+  clearTimeout(room.hostExpiry);
+  room.hostExpiry = null;
+  room.hostId = socket.id;
+  socket.join(room.code);
+  socket.data = { role: 'host', roomCode: room.code };
+  ack({
+    ok: true,
+    code: room.code,
+    hostToken: room.hostToken,
+    questions: room.questions,
+    currentIndex: room.currentIndex,
+    activeQuestion: room.activeQuestion
+  });
+  broadcastState(room);
+}
+
+function closeRoom(room) {
+  clearTimeout(room.hostExpiry);
+  for (const p of room.players.values()) clearTimeout(p.expiry);
+  clearRevealTimer(room);
+  clearAnswerTimer(room);
+  clearAutoAdvance(room);
+  io.to(room.code).emit('roomClosed');
+  const members = io.sockets.adapter.rooms.get(room.code) || [];
+  for (const socketId of Array.from(members)) {
+    const socket = io.sockets.sockets.get(socketId);
+    if (socket) clearSocketMembership(socket);
+  }
+  rooms.delete(room.code);
+}
+
+function removePlayer(room, playerId) {
+  const participant = room.players.get(playerId);
+  if (!participant) return;
+  clearTimeout(participant.expiry);
+  room.players.delete(playerId);
+  room.missed.delete(playerId);
+  room.questionItemEffects.delete(playerId);
+  room.playerBenefits.delete(playerId);
+  room.itemQueue = room.itemQueue.filter(entry => entry.userId !== playerId);
+  for (const [key, hold] of room.itemExclusiveHolds) {
+    if (hold.userId === playerId) room.itemExclusiveHolds.delete(key);
+  }
+  room.buzzes = room.buzzes.filter(entry => entry.socketId !== playerId);
+  if (room.answeringId === playerId) {
+    stopAnswerCountdown(room);
+    const next = pickNextAnswerer(room);
+    if (next) startAnswerCountdown(room, next);
+    else {
+      sendExplanation(room);
+      scheduleAutoAdvance(room);
+    }
+  }
+  broadcastState(room);
+}
+
+function findReturningPlayer(room, token) {
+  if (typeof token !== 'string' || token.length !== 64) return null;
+  for (const entry of room.players) {
+    if (entry[1].token === token) return entry;
+  }
+  return null;
+}
+
 io.on('connection', (socket) => {
-  // --- 部屋作成 / 再アタッチ ---
+  // Existing game events take an options object and may include an acknowledgement.
+  // Normalize the optional arguments before handlers destructure them.
+  socket.use((packet, next) => {
+    if (packet[0] === 'buzz') return next();
+    if (typeof packet[1] === 'function' || packet.length === 1) packet.splice(1, 0, {});
+    if (!packet[1] || typeof packet[1] !== 'object' || Array.isArray(packet[1])) {
+      const reply = packet[packet.length - 1];
+      if (typeof reply === 'function') reply({ ok: false, error: 'invalid_request' });
+      return;
+    }
+    if (typeof packet[2] !== 'function') packet[2] = () => {};
+    next();
+  });
+  const findRoom = code => typeof code === 'string' && rooms.get(code.trim());
+
   socket.on('createRoom', (_payload, ack) => {
-    const ip = clientIpFromSocket(socket);
-    if (!checkRateLimit(`create:${ip}`, 20, 60 * 60 * 1000)) {
-      return ack && ack({ ok: false, error: 'rate_limited' });
+    if (socket.data.role) {
+      if (socket.data.role === 'host') return attachHost(socket, rooms.get(socket.data.roomCode), ack);
+      return ack({ ok: false, error: 'already_connected' });
     }
-    if (rooms.size >= MAX_ROOMS) {
-      return ack && ack({ ok: false, error: 'server_busy' });
-    }
-    const room = makeRoom(socket.id);
-    socket.join(room.code);
-    socket.data.role = 'host';
-    socket.data.roomCode = room.code;
-    if (typeof ack === 'function') {
-      ack({
-        ok: true,
-        code: room.code,
-        questions: room.questions,
-        currentIndex: room.currentIndex
-      });
-    }
-    broadcastState(room);
+    if (!checkRateLimit('create:' + clientIpFromSocket(socket), 20, 3600000)) return ack({ ok:false, error:'rate_limited' });
+    if (rooms.size >= MAX_ROOMS) return ack({ ok:false, error:'server_busy' });
+    attachHost(socket, makeRoom(socket.id), ack);
   });
 
-  socket.on('reattachHost', ({ code }, ack) => {
-    const room = rooms.get(String(code || '').trim());
-    if (!room) return ack && ack({ ok: false, error: 'room_not_found' });
-    room.hostId = socket.id;
-    socket.join(room.code);
-    socket.data.role = 'host';
-    socket.data.roomCode = room.code;
-    ensureRoomTracking(room);
-    if (typeof ack === 'function') {
-      ack({
-        ok: true,
-        code: room.code,
-        questions: room.questions,
-        currentIndex: room.currentIndex
-      });
-    }
-    broadcastState(room);
+  socket.on('reattachHost', ({ code, hostToken }, ack) => {
+    const room = findRoom(code);
+    if (!room) return ack({ ok:false, error:'room_not_found' });
+    if (typeof hostToken !== 'string' || hostToken !== room.hostToken) return ack({ ok:false, error:'invalid_host_token' });
+    if (socket.data.role && !(socket.data.role === 'host' && socket.data.roomCode === room.code)) return ack({ ok:false, error:'already_connected' });
+    attachHost(socket, room, ack);
   });
 
-  socket.on('joinRoom', ({ code, nickname }, ack) => {
-    const ip = clientIpFromSocket(socket);
-    if (!checkRateLimit(`join:${ip}`, 60, 60 * 1000)) {
-      return ack && ack({ ok: false, error: 'rate_limited' });
-    }
-    const room = rooms.get(String(code));
-    if (!room) return ack && ack({ ok: false, error: 'room_not_found' });
-    if (room.players.size >= MAX_PLAYERS_PER_ROOM) {
-      return ack && ack({ ok: false, error: 'room_full' });
-    }
-    const nick = sanitizeNickname(nickname);
-    // 同名のプレイヤーが既に居れば、その情報（スコア等）を引き継いで socketId を更新
-    let preservedScore = 0;
-    let preservedHeld = {};
-    let preservedQueued = null;
-    let preservedShield = 0;
-    for (const [oldId, p] of Array.from(room.players.entries())) {
-      if (p.nickname === nick && oldId !== socket.id) {
-        preservedScore = p.score || 0;
-        preservedHeld = { ...(p.heldItems || {}) };
-        preservedQueued = p.queuedItemId ?? null;
-        preservedShield = p.shieldStacks || 0;
-        room.players.delete(oldId);
-        // 旧 socketId に紐付くバズ/ミスは整理
-        room.buzzes = room.buzzes.filter(b => b.socketId !== oldId);
-        room.missed.delete(oldId);
-        if (room.answeringId === oldId) {
-          room.answeringId = null;
-          room.answerDeadline = null;
-        }
-      }
-    }
-    room.players.set(socket.id, {
-      nickname: nick,
-      score: preservedScore,
-      joinedAt: Date.now(),
-      heldItems: preservedHeld,
-      queuedItemId: preservedQueued,
-      shieldStacks: preservedShield
-    });
-    ensurePlayerItems(room, socket.id);
+  socket.on('host:closeRoom', ({ code }, ack) => {
+    const room = resolveHostRoom(socket, code);
+    if (!room) return ack({ ok:false, error:'not_host' });
+    ack({ ok:true });
+    closeRoom(room);
+  });
+
+  socket.on('checkRoom', ({ code, playerToken }, ack) => {
+    if (!checkRateLimit('check:' + clientIpFromSocket(socket), 240, 60000)) return ack({ ok:false, error:'rate_limited' });
+    const room = findRoom(code);
+    if (!room) return ack({ ok:false, error:'room_not_found' });
+    if (room.players.size >= MAX_PLAYERS_PER_ROOM && !findReturningPlayer(room, playerToken)) return ack({ ok:false, error:'room_full' });
+    ack({ ok:true, code:room.code });
+  });
+
+  socket.on('watchRoom', ({ code }, ack) => {
+    const room = findRoom(code);
+    if (!room) return ack({ ok:false, error:'room_not_found' });
+    if (socket.data.role && socket.data.role !== 'watch') return ack({ ok:false, error:'already_connected' });
+    clearSocketMembership(socket);
+    socket.data = { role:'watch', roomCode:room.code };
     socket.join(room.code);
-    socket.data.role = 'player';
-    socket.data.roomCode = room.code;
-    socket.data.nickname = nick;
-    ack && ack({ ok: true, code: room.code, nickname: nick });
-    broadcastState(room);
-    emitItemInventory(room, socket.id);
-    if (room.itemFeed.length) {
-      socket.emit('itemFeedHistory', room.itemFeed.slice(-20));
+    socket.join('watch:' + room.code);
+    ack({ ok:true, code:room.code });
+    socket.emit('state',publicState(room));
+  });
+
+  socket.on('joinRoom', ({ code, nickname, playerToken }, ack) => {
+    const room = findRoom(code);
+    if (!room) {
+      const allowed = checkRateLimit('join:' + clientIpFromSocket(socket), 240, 60000);
+      return ack({ ok: false, error: allowed ? 'room_not_found' : 'rate_limited' });
     }
+    const boundHere = socket.data.roomCode === room.code && socket.data.role === 'player';
+    if (socket.data.role && !boundHere) return ack({ ok:false, error:'already_connected' });
+    let entry = boundHere ? [socket.data.playerId, room.players.get(socket.data.playerId)] : findReturningPlayer(room, playerToken);
+    if (!entry) {
+      if (!checkRateLimit('join:' + clientIpFromSocket(socket), 240, 60000)) return ack({ ok:false, error:'rate_limited' });
+      if (playerToken) return ack({ ok:false, error:'invalid_player_token' });
+      if (room.players.size >= MAX_PLAYERS_PER_ROOM) return ack({ ok:false, error:'room_full' });
+      if (typeof nickname !== 'string' || !nickname.trim()) return ack({ ok:false, error:'invalid_nickname' });
+      const id = 'p_' + crypto.randomBytes(16).toString('hex');
+      const p = { nickname:sanitizeNickname(nickname), score:0, joinedAt:Date.now(), token:crypto.randomBytes(32).toString('hex') };
+      room.players.set(id,p);
+      entry = [id,p];
+    }
+    const [id, p] = entry;
+    replaceConnection(p.socketId, socket);
+    clearTimeout(p.expiry);
+    p.expiry = null;
+    p.socketId = socket.id;
+    ensurePlayerItems(room,id);
+    socket.data = { role:'player', roomCode:room.code, playerId:id };
+    socket.join(room.code);
+    socket.join(id); // private inventory and question effects follow the public player ID across transports
+    const effects = room.questionItemEffects.get(id);
+    const itemEffects = room.activeQuestion && !room.questionSettled && effects ? {
+      delayMs: effects.delayMs || 0,
+      flip: !!effects.flip,
+      mirror: !!effects.mirror,
+      slow2x: !!effects.slow2x,
+      answerMs: effects.answerMs || 10000
+    } : null;
+    ack({ ok: true, code: room.code, nickname: p.nickname, playerId: id, playerToken: p.token, itemEffects });
+    broadcastState(room);
+    emitItemInventory(room,id);
+    if (room.itemFeed.length) socket.emit('itemFeedHistory',room.itemFeed.slice(-20));
+  });
+
+  socket.on('leaveRoom', (_payload, ack) => {
+    const room = rooms.get(socket.data.roomCode);
+    if (!room || socket.data.role === 'host') return ack({ ok:false, error:'not_player' });
+    const playerId = socket.data.playerId;
+    clearSocketMembership(socket);
+    if (playerId) removePlayer(room,playerId);
+    ack({ ok:true });
   });
 
   // --- 早押し ---
   socket.on('buzz', () => {
-    const code = socket.data.roomCode;
+    const { roomCode: code, playerId } = socket.data;
     const room = rooms.get(code);
-    if (!room) return;
-    if (socket.data.role !== 'player') return;
-    if (room.buzzes.find(b => b.socketId === socket.id)) return;
-    if (room.missed.has(socket.id)) return;
-    if (!room.question) return; // 問題未出題
-    if (!room.questionStartedAt) return; // タイトル演出中（リビール開始前）はバズ受付なし
+    if (!room || socket.data.role !== 'player' || !isBuzzOpen(room)) return;
+    if (room.buzzes.some(b => b.socketId === playerId) || room.missed.has(playerId)) return;
 
     // 自動進行カウント中であればキャンセル
     clearAutoAdvance(room);
 
     const now = Date.now();
     const time = room.questionStartedAt ? (now - room.questionStartedAt) / 1000 : 0;
-    const player = room.players.get(socket.id);
+    const player = room.players.get(playerId);
     const nickname = player ? player.nickname : '?';
-    if (room.buzzes.length < 5) {
-      room.buzzes.push({
-        socketId: socket.id,
-        nickname,
-        time: Math.max(0, time),
-        ts: now
-      });
-      room.buzzes.sort((a, b) => a.ts - b.ts);
-    }
+    room.buzzes.push({ socketId: playerId, nickname, time: Math.max(0, time), ts: now });
     if (room.buzzes.length === 1) {
       clearRevealTimer(room);
       io.to(room.code).emit('revealPause', { index: room.revealIndex });
       if (room.hostId) io.to(room.hostId).emit('buzzSound');
-      startAnswerCountdown(room, socket.id);
+      startAnswerCountdown(room, playerId);
     } else {
       if (room.hostId) io.to(room.hostId).emit('buzzSound');
       broadcastState(room);
@@ -1157,7 +1279,8 @@ io.on('connection', (socket) => {
   socket.on('host:setQuestions', ({ code, questions }, ack) => {
     const room = resolveHostRoom(socket, code);
     if (!room) return ack && ack({ ok: false, error: 'not_host' });
-    room.questions = sanitizeQuestions(questions || []);
+    if (!Array.isArray(questions)) return ack({ ok: false, error: 'invalid_questions' });
+    room.questions = sanitizeQuestions(questions);
     if (room.currentIndex >= room.questions.length) {
       room.currentIndex = -1;
     }
@@ -1165,20 +1288,10 @@ io.on('connection', (socket) => {
     broadcastState(room);
   });
 
-  socket.on('host:loadSet', ({ code, setId }, ack) => {
+  socket.on('host:loadSet', ({ code }, ack) => {
     const room = resolveHostRoom(socket, code);
     if (!room) return ack && ack({ ok: false, error: 'not_host' });
-    const data = loadSets();
-    const s = data.sets.find(x => x.id === setId);
-    if (!s) return ack && ack({ ok: false, error: 'not_found' });
-    room.questions = sanitizeQuestions(s.questions);
-    room.currentIndex = -1;
-    room.qNumber = 0;
-    room.askedQuestionIds = new Set();
-    room.askedQuestionIndices = new Set();
-    clearAutoAdvance(room);
-    if (typeof ack === 'function') ack({ ok: true, questions: room.questions });
-    broadcastState(room);
+    ack({ ok:false, error:'sets_api_removed_use_browser_storage' });
   });
 
   // --- スコア操作（ホスト） ---
@@ -1186,24 +1299,14 @@ io.on('connection', (socket) => {
     const room = resolveHostRoom(socket, code);
     if (!room) return;
     for (const p of room.players.values()) p.score = 0;
-    room.qNumber = 0;
-    room.itemsConfigLocked = false;
     broadcastState(room);
-    if (room.hostId) {
-      io.to(room.hostId).emit('itemHostState', {
-        enabled: room.itemsEnabled === true,
-        configLocked: false,
-        enabledIds: Array.from(room.enabledItems || DEFAULT_ENABLED_ITEMS),
-        feed: (room.itemFeed || []).slice(-20)
-      });
-    }
   });
   socket.on('host:adjustScore', ({ code, socketId, delta }) => {
     const room = resolveHostRoom(socket, code);
     if (!room) return;
     const p = room.players.get(socketId);
-    if (!p) return;
-    p.score = Math.max(-99, Math.min(999, (p.score || 0) + Number(delta || 0)));
+    if (!p || !Number.isSafeInteger(delta)) return;
+    p.score = Math.max(-99, Math.min(999, (p.score || 0) + delta));
     broadcastState(room);
   });
 
@@ -1233,6 +1336,7 @@ io.on('connection', (socket) => {
   socket.on('host:setQuestionText', ({ code, text }, ack) => {
     const room = resolveHostRoom(socket, code);
     if (!room) return ack && ack({ ok: false, error: 'not_host' });
+    clearPublishedAnswers(room);
     room.question = String(text || '').slice(0, 2000);
     room.revealIndex = 0;
     room.questionStartedAt = null;
@@ -1257,7 +1361,7 @@ io.on('connection', (socket) => {
 
   socket.on('host:resumeQuestion', ({ code } = {}) => {
     const room = resolveHostRoom(socket, code);
-    if (!room) return;
+    if (!room || !room.questionStartedAt || room.questionSettled || room.results) return;
     resetBuzzesAndAnswer(room);
     clearAutoAdvance(room);
     if (room.revealIndex >= room.question.length) {
@@ -1273,6 +1377,7 @@ io.on('connection', (socket) => {
     const room = resolveHostRoom(socket, code);
     if (!room) return;
     clearRevealTimer(room);
+    clearPublishedAnswers(room);
     resetBuzzesAndAnswer(room);
     clearAutoAdvance(room);
     // 自動で次の問題に進める（リストがあれば）
@@ -1359,12 +1464,19 @@ io.on('connection', (socket) => {
     const players = Array.from(room.players.entries())
       .map(([id, p]) => ({ id, nickname: p.nickname, score: p.score || 0 }))
       .sort((a, b) => b.score - a.score);
+    clearRevealTimer(room);
+    stopAllQuestionTimers(room);
+    room.questionSettled = true;
+    room.results = players;
     io.to(room.code).emit('showResults', { players });
+    broadcastState(room);
   });
   socket.on('host:hideResults', ({ code } = {}) => {
     const room = resolveHostRoom(socket, code);
     if (!room) return;
+    room.results = null;
     io.to(room.code).emit('hideResults');
+    broadcastState(room);
   });
 
   // もう一度クイズ（部屋を解散せずスコア・出題済をリセット）
@@ -1374,6 +1486,7 @@ io.on('connection', (socket) => {
     clearRevealTimer(room);
     clearAnswerTimer(room);
     clearAutoAdvance(room);
+    clearPublishedAnswers(room);
     for (const p of room.players.values()) p.score = 0;
     room.askedQuestionIds = new Set();
     room.askedQuestionIndices = new Set();
@@ -1387,8 +1500,6 @@ io.on('connection', (socket) => {
     room.answeringId = null;
     room.answerDeadline = null;
     resetRoomItems(room);
-    io.to(room.code).emit('hideResults');
-    io.to(room.code).emit('hideExplanation');
     io.to(room.code).emit('nextQuestion');
     io.to(room.code).emit('quizReplayed');
     if (typeof ack === 'function') ack({ ok: true });
@@ -1424,23 +1535,23 @@ io.on('connection', (socket) => {
   });
 
   socket.on('useItem', ({ itemId }) => {
-    const code = socket.data.roomCode;
+    const { roomCode: code, playerId } = socket.data;
     const room = rooms.get(code);
     if (!room || socket.data.role !== 'player') return;
-    const check = canUseItem(room, socket.id, itemId);
+    const check = canUseItem(room, playerId, itemId);
     if (!check.ok) {
       socket.emit('itemUseResult', { ok: false, error: check.error });
       return;
     }
     const { p, def } = check;
-    const ex = checkExclusiveHold(room, socket.id, def);
+    const ex = checkExclusiveHold(room, playerId, def);
     if (!ex.ok) {
-      pushItemFeedPrivate(room, socket.id, `「${ex.hold.itemName}」を${ex.hold.nickname}さんが先に使用したので使えません`);
+      pushItemFeedPrivate(room, playerId, `「${ex.hold.itemName}」を${ex.hold.nickname}さんが先に使用したので使えません`);
       socket.emit('itemUseResult', { ok: false, error: 'blocked_exclusive' });
       return;
     }
 
-    const useCheck = validateItemUse(room, socket.id, itemId);
+    const useCheck = validateItemUse(room, playerId, itemId);
     if (!useCheck.ok) {
       socket.emit('itemUseResult', { ok: false, error: useCheck.error });
       return;
@@ -1455,17 +1566,17 @@ io.on('connection', (socket) => {
         itemId,
         message: `シールドを1枚スタック（合計${p.shieldStacks}枚）妨害が当たるまで保持`
       });
-      emitItemInventory(room, socket.id);
+      emitItemInventory(room, playerId);
       pushItemFeed(room, `${p.nickname}さんがシールドを張った（🛡${p.shieldStacks}枚・妨害を受けるまで有効）`);
       return;
     }
 
-    setExclusiveHold(room, socket.id, def, p);
+    setExclusiveHold(room, playerId, def, p);
     p.queuedItemId = itemId;
-    room.itemQueue = room.itemQueue.filter(q => q.userId !== socket.id);
-    room.itemQueue.push({ userId: socket.id, itemId });
+    room.itemQueue = room.itemQueue.filter(q => q.userId !== playerId);
+    room.itemQueue.push({ userId: playerId, itemId });
     socket.emit('itemUseResult', { ok: true, itemId, message: `「${def.name}」をセット！次の問題で発動します` });
-    emitItemInventory(room, socket.id);
+    emitItemInventory(room, playerId);
     if (itemId !== 'steal_stealth') {
       let msg = `${p.nickname}さんが「${def.name}」を使いました（次の問題で発動）`;
       if (itemId === 'steal_loud') {
@@ -1492,51 +1603,50 @@ io.on('connection', (socket) => {
   });
 
   // 解説バナー閉じる
+  socket.on('host:showExplanation', ({ code }, ack) => {
+    const room = resolveHostRoom(socket, code);
+    if (!room) return ack({ ok:false, error:'not_host' });
+    if (!room.activeQuestion || room.results) return ack({ ok:false, error:'no_question' });
+    clearRevealTimer(room);
+    stopAllQuestionTimers(room);
+    sendExplanation(room);
+    broadcastState(room);
+    ack({ ok:true });
+  });
   socket.on('host:hideExplanation', ({ code } = {}) => {
     const room = resolveHostRoom(socket, code);
     if (!room) return;
+    room.explanation = null;
     io.to(room.code).emit('hideExplanation');
+    broadcastState(room);
   });
 
   // リアクション (👏🎉😆😱🤔💡 等)
   socket.on('reaction', ({ emoji }) => {
     const code = socket.data.roomCode;
     const room = rooms.get(code);
-    if (!room) return;
+    if (!room || (socket.data.role !== 'player' && socket.data.role !== 'host')) return;
     const allow = ['👏', '🎉', '😆', '😱', '🤔', '💡', '🔥', '💯'];
     if (!allow.includes(emoji)) return;
-    const player = room.players.get(socket.id);
+    const player = room.players.get(socket.data.playerId);
     const nickname = player ? player.nickname : (socket.id === room.hostId ? '主催者' : '?');
     io.to(code).emit('reaction', { emoji, nickname });
   });
 
   socket.on('disconnect', () => {
-    const code = socket.data.roomCode;
-    if (!code) return;
-    const room = rooms.get(code);
+    const { roomCode, role, playerId } = socket.data;
+    const room = rooms.get(roomCode);
     if (!room) return;
-    if (socket.data.role === 'host' && room.hostId === socket.id) {
-      clearRevealTimer(room);
-      clearAnswerTimer(room);
-      clearAutoAdvance(room);
-      io.to(room.code).emit('roomClosed');
-      rooms.delete(code);
-      return;
-    }
-    if (socket.data.role === 'player') {
-      room.players.delete(socket.id);
-      const wasAnswering = room.answeringId === socket.id;
-      room.buzzes = room.buzzes.filter(b => b.socketId !== socket.id);
-      room.missed.delete(socket.id);
-      if (wasAnswering) {
-        clearAnswerTimer(room);
-        room.answeringId = null;
-        room.answerDeadline = null;
-        const next = pickNextAnswerer(room);
-        if (next) startAnswerCountdown(room, next);
-      }
-      broadcastState(room);
-    }
+    if (role === 'host' && room.hostId === socket.id) {
+      room.hostId = null;
+      room.hostExpiry = setTimeout(() => closeRoom(room), RECONNECT_GRACE_MS);
+    } else if (role === 'player') {
+      const p = room.players.get(playerId);
+      if (!p || p.socketId !== socket.id) return;
+      p.socketId = null;
+      p.expiry = setTimeout(() => removePlayer(room,playerId), RECONNECT_GRACE_MS);
+    } else return;
+    broadcastState(room);
   });
 });
 
@@ -1556,13 +1666,14 @@ function listLanIpv4Addresses() {
 }
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`[quiz-buzzer] 起動しました（ポート ${PORT}）`);
-  console.log(`  このPC:     http://localhost:${PORT}`);
+  const port = server.address().port;
+  console.log(`[quiz-buzzer] 起動しました（ポート ${port}）`);
+  console.log(`  このPC:     http://localhost:${port}`);
   const lan = listLanIpv4Addresses();
   if (lan.length) {
     console.log('  同じWi‑Fi/LANの端末からは次のURLで開けます:');
     lan.forEach(({ name, address }) => {
-      console.log(`    http://${address}:${PORT}  (${name})`);
+      console.log(`    http://${address}:${port}  (${name})`);
     });
   } else {
     console.log('  LAN用IPv4が見つかりませんでした。Wi‑Fi接続を確認してください。');

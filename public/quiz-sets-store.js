@@ -7,17 +7,23 @@
   const MAX_SETS = 50;
   const MAX_QUESTIONS_PER_SET = 200;
 
-  function loadAll() {
+  function loadAll(forWrite = false) {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      const data = raw ? JSON.parse(raw) : null;
+      if (raw === null) return { sets: [] };
+      const data = JSON.parse(raw);
       if (data && Array.isArray(data.sets)) return data;
-    } catch (_) { /* ignore */ }
+    } catch { /* A blocked or invalid store must not be overwritten. */ }
+    if (forWrite) throw new Error('既存の保存データを読み取れません。ブラウザの保存設定を確認してください。');
     return { sets: [] };
   }
 
   function saveAll(data) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    } catch {
+      throw new Error('このブラウザに保存できませんでした。空き容量と保存の許可を確認してください。');
+    }
   }
 
   function normalizeQuestion(q) {
@@ -33,6 +39,22 @@
 
   function normalizeQuestions(arr) {
     return (arr || []).slice(0, MAX_QUESTIONS_PER_SET).map(normalizeQuestion);
+  }
+
+  function validateImport(questions) {
+    if (!Array.isArray(questions) || !questions.length || questions.length > MAX_QUESTIONS_PER_SET) {
+      throw new Error('1〜200問の問題が入ったセットを選んでください。');
+    }
+    questions.forEach((q, i) => {
+      if (!q || typeof q.text !== 'string' || q.text.length > 2000 ||
+          (q.answer != null && (typeof q.answer !== 'string' || q.answer.length > 500)) ||
+          (q.explanation != null && (typeof q.explanation !== 'string' || q.explanation.length > 2000)) ||
+          (q.points != null && ((typeof q.points !== 'number' && (typeof q.points !== 'string' || !q.points.trim())) ||
+            !Number.isInteger(Number(q.points)) || Number(q.points) < -99 || Number(q.points) > 999))) {
+        throw new Error('第' + (i + 1) + '問の形式・長さ・配点を確認してください。');
+      }
+    });
+    return normalizeQuestions(questions);
   }
 
   function newId() {
@@ -61,7 +83,13 @@
   }
 
   function save(name, questions) {
-    const data = loadAll();
+    const data = loadAll(true);
+    if (data.sets.length >= MAX_SETS) {
+      throw new Error('保存できるのは50セットまでです。必要なセットを書き出し、空きを作ってください。');
+    }
+    if (!Array.isArray(questions) || questions.length > MAX_QUESTIONS_PER_SET) {
+      throw new Error('1セットに保存できる問題は200問までです。');
+    }
     const now = Date.now();
     const set = {
       id: newId(),
@@ -71,13 +99,12 @@
       questions: normalizeQuestions(questions)
     };
     data.sets.unshift(set);
-    if (data.sets.length > MAX_SETS) data.sets.length = MAX_SETS;
     saveAll(data);
     return set;
   }
 
   function update(id, patch) {
-    const data = loadAll();
+    const data = loadAll(true);
     const idx = data.sets.findIndex(x => x.id === id);
     if (idx < 0) return null;
     const cur = data.sets[idx];
@@ -90,7 +117,7 @@
   }
 
   function remove(id) {
-    const data = loadAll();
+    const data = loadAll(true);
     const before = data.sets.length;
     data.sets = data.sets.filter(s => s.id !== id);
     saveAll(data);
@@ -123,6 +150,7 @@
     remove,
     exportJson,
     importSet,
+    validateImport,
     normalizeQuestions
   };
 })(typeof window !== 'undefined' ? window : global);

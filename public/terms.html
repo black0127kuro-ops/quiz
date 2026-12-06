@@ -4,21 +4,20 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>利用規約 — 早押しクイズ</title>
-  <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/theme.css" />
+  <link rel="stylesheet" href="/reading.css" />
 </head>
 <body class="compact-ui terms-page">
-  <div class="topbar">
-    <div class="title">早押しクイズ — 利用規約</div>
-    <div class="actions">
-      <a href="/" class="btn ghost small">🏠 トップへ</a>
-    </div>
-  </div>
+  <header class="site-header"><div class="site-header-inner">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>早押しクイズ</a>
+    <a class="reading-back" href="/">トップへ</a>
+  </div></header>
 
-  <div class="container terms-container">
+  <main class="terms-container">
     <header class="guide-hero">
       <h1>利用規約</h1>
       <p class="guide-lead muted-note">
-        最終更新: 2026年5月31日<br>
+        最終更新　2026年12月6日<br>
         本サイト（以下「本サービス」）をご利用いただく前に、以下の内容をお読みください。
       </p>
     </header>
@@ -36,7 +35,7 @@
       <h2>2. 利用条件</h2>
       <ul class="guide-list">
         <li>利用者は、自己の責任において本サービスを利用するものとします。</li>
-        <li>主催者は、部屋番号を知っている者にのみ共有し、意図しない第三者の参加を防ぐよう努めてください。</li>
+        <li>主催者は、部屋番号を参加予定の方にだけ伝えてください。</li>
         <li>参加者は、ニックネームに本名・連絡先・他人が特定できる情報を入力しないでください。</li>
         <li>法令、公序良俗に反する利用、他者への嫌がらせ、迷惑行為は禁止します。</li>
       </ul>
@@ -55,7 +54,7 @@
     <section class="panel terms-section">
       <h2>4. データの取り扱い</h2>
       <ul class="guide-list">
-        <li><strong>クイズの進行データ</strong>（部屋・出題・早押し・スコアなど）は、セッション中にサーバー上のメモリで処理されます。主催者が切断すると当該部屋は削除されます。</li>
+        <li><strong>クイズの進行データ</strong>（部屋・出題・早押し・スコアなど）は、セッション中にサーバー上のメモリで処理されます。主催者が部屋を閉じた場合、または切断後60秒以内に再接続しなかった場合に部屋を削除します。</li>
         <li><strong>問題セットの保存</strong>は、主催者のブラウザ内（localStorage）のみに行われます。サーバーに問題文を永続保存する機能は提供しません。</li>
         <li><strong>効果音の「マイ音源」</strong>は、主催者のブラウザ内にのみ保存され、サーバーには送信されません。</li>
         <li><strong>画像のアップロード機能は提供しません。</strong> 第三者コンテンツをサーバーに保存しない設計です。</li>
@@ -88,10 +87,8 @@
     <p class="muted-note terms-back">
       <a href="/">トップへ戻る</a> ・ <a href="/guide.html">使い方ガイド</a>
     </p>
-  </div>
+  </main>
 
-  <footer class="site-footer">
-    <p class="site-footer-copy">早押しクイズ</p>
-  </footer>
+  <footer class="site-footer reading-footer"><span>早押しクイズ</span><a href="/guide">使い方</a></footer>
 </body>
 </html>

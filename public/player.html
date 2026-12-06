@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/theme.css">
   <link rel="stylesheet" href="/player.css">
+  <link rel="stylesheet" href="/item-motion.css">
 </head>
 <body class="seat-page">
   <a class="seat-skip" href="#seat">回答席へ</a>
@@ -36,6 +37,7 @@
         <p class="participant-name"><span id="me-nick"></span><span class="me-score-wrap" hidden> · <b id="me-score">0</b> 点</span></p>
         <h2 id="buzz-status" role="status" tabindex="-1">接続中</h2>
         <div class="seat-hardware"><button id="buzz" class="buzz buzz--default" aria-label="早押し" type="button" disabled>押</button></div>
+        <div data-item-motion role="status" aria-atomic="true" hidden></div>
         <p id="buzz-instruction">問題文が流れると押せます。</p>
         <small class="shortcut-hint"><kbd>Space</kbd> でも早押しできます</small>
       </section>
@@ -45,7 +47,10 @@
       <section class="seat-list"><h2>早押し順 <small>先着5人</small></h2><ol id="ranking-list"></ol></section>
       <section class="seat-list" id="scoreboard" hidden><h2>得点</h2><ol id="score-list"></ol></section>
     </div>
-    <section id="items-panel" class="seat-tools" style="display:none"><h2>お助けアイテム</h2><div id="items-grid" class="items-grid"></div><p id="item-queue-hint" class="item-queue-hint"></p><p id="item-message" role="status"></p></section>
+    <section id="items-panel" class="seat-tools" style="display:none">
+      <h2>お助けアイテム</h2><div id="items-grid" class="items-grid"><div data-item-motion="hand" hidden></div></div>
+      <p id="item-queue-hint" class="item-queue-hint"></p><p id="item-message" role="status"></p>
+    </section>
     <details class="seat-fold" id="item-feed-panel" hidden><summary>部屋のお知らせ</summary><div class="item-feed-list" id="item-feed-list"></div></details>
     <details class="seat-fold"><summary>リアクション</summary><div id="reaction-bar" class="reaction-bar">
       <button type="button" class="reaction-btn" data-emoji="👏" aria-label="拍手">👏</button><button type="button" class="reaction-btn" data-emoji="🎉" aria-label="お祝い">🎉</button>
@@ -61,6 +66,8 @@
   <dialog id="results-backdrop" class="seat-dialog" aria-labelledby="results-title"><h2 id="results-title">結果発表</h2><p id="my-result"></p><ol class="seat-results" id="podium"></ol><button id="close-results" class="btn ghost" type="button">回答席に戻る</button></dialog>
   <dialog id="leave-dialog" class="seat-dialog" aria-labelledby="leave-title"><h2 id="leave-title">部屋から退室しますか？</h2><p>退室すると、この部屋での参加が終了します。</p><div class="seat-actions"><button id="stay" class="btn ghost" type="button" autofocus>回答席に戻る</button><button id="leave" class="btn" type="button">退室する</button></div></dialog>
   <div id="reaction-layer" class="reaction-layer" aria-hidden="true"></div>
-  <script src="/socket.io/socket.io.js"></script><script src="/items-catalog.js"></script><script src="/player.js"></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/items-catalog.js"></script><script src="/item-art.js"></script><script src="/item-motion.js"></script>
+  <script src="/player.js"></script>
 </body>
 </html>

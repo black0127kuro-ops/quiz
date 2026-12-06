@@ -367,6 +367,7 @@ function applyRankTransfer(room, playerId, itemId) {
       pushItemFeed(room, actor.nickname + 'さんが' + target.nickname + 'さんから' + amount + '点を奪いました。');
     }
   }
+  emitItemAnimation(room, itemId, playerId, 'activate', itemId === 'steal_stealth' ? playerId : room.code);
 }
 
 function playerHasHeldItems(p) {
@@ -429,25 +430,31 @@ function refundQueuedItem(room, playerId, itemId) {
   if (room.itemExclusiveHolds.get(group)?.userId === playerId) room.itemExclusiveHolds.delete(group);
 }
 
-/** 他者への妨害系。シールドがあれば消費してブロック（次の問題でなくてもスタック保持） */
-function applyHarmToVictim(room, victimId, attackerNick, effectLabel, mutator) {
-  const victim = ensurePlayerItems(room, victimId);
-  if (!victim) return;
-  if ((victim.shieldStacks || 0) > 0) {
-    victim.shieldStacks -= 1;
-    pushItemFeed(room, `${victim.nickname}さんのシールドが「${effectLabel}」を防いました！（🛡残り${victim.shieldStacks}枚）`);
-    emitItemInventory(room, victimId);
-    return;
-  }
-  const cur = room.questionItemEffects.get(victimId) || {};
-  mutator(cur);
-  room.questionItemEffects.set(victimId, cur);
+function emitItemAnimation(room, itemId, actorId, phase = 'activate', recipients = room.code) {
+  io.to(recipients).emit('itemAnimation', {
+    itemId, phase, actorId, actorName: room.players.get(actorId).nickname
+  });
 }
 
-function applyHarmToOthers(room, attackerId, attackerNick, effectLabel, mutator) {
-  for (const id of room.players.keys()) {
+function applyHarmToOthers(room, attackerId, itemId, property, value) {
+  const affected = [];
+  for (const [id, victim] of room.players) {
     if (id === attackerId) continue;
-    applyHarmToVictim(room, id, attackerNick, effectLabel, mutator);
+    if (victim.shieldStacks > 0) {
+      victim.shieldStacks--;
+      pushItemFeed(room, `${victim.nickname}さんのシールドが「${ITEM_BY_ID[itemId].name}」を防いました！（🛡残り${victim.shieldStacks}枚）`);
+      emitItemInventory(room, id);
+      emitItemAnimation(room, 'shield', id, 'block');
+      continue;
+    }
+    const effects = room.questionItemEffects.get(id) || {};
+    if (effects[property] === value) continue;
+    effects[property] = value;
+    room.questionItemEffects.set(id, effects);
+    affected.push(id);
+  }
+  if (affected.length) {
+    emitItemAnimation(room, itemId, attackerId, 'activate', [...affected, attackerId, room.hostId, 'watch:' + room.code]);
   }
 }
 
@@ -533,48 +540,35 @@ function applyItemQueueForQuestion(room) {
   for (const { userId, itemId } of room.itemQueue) {
     const user = room.players.get(userId);
     if (!user) continue;
-    const nick = user.nickname || '?';
 
     switch (itemId) {
       case 'delay5':
-        applyHarmToOthers(room, userId, nick, '時の沙時計', cur => {
-          cur.delayMs = Math.max(cur.delayMs || 0, 5000);
-        });
+        applyHarmToOthers(room, userId, itemId, 'delayMs', 5000);
         break;
       case 'steal_stealth':
       case 'steal_loud':
         room.playerBenefits.set(userId, { ...(room.playerBenefits.get(userId) || {}), steal: itemId });
         break;
       case 'flip':
-        applyHarmToOthers(room, userId, nick, 'さかさまビジョン', cur => {
-          cur.flip = true;
-        });
+        applyHarmToOthers(room, userId, itemId, 'flip', true);
         break;
       case 'flash':
-        applyHarmToOthers(room, userId, nick, '一瞬だけ全文', cur => {
-          cur.flash = true;
-        });
+        applyHarmToOthers(room, userId, itemId, 'flash', true);
         break;
       case 'bonusQ':
         room.playerBenefits.set(userId, { ...(room.playerBenefits.get(userId) || {}), bonusQ: qNum });
         break;
       case 'slow2x':
-        applyHarmToOthers(room, userId, nick, 'のろまの呪い', cur => {
-          cur.slow2x = true;
-        });
+        applyHarmToOthers(room, userId, itemId, 'slow2x', true);
         break;
       case 'lucky3':
         room.playerBenefits.set(userId, { ...(room.playerBenefits.get(userId) || {}), lucky3: true });
         break;
       case 'timestop':
-        applyHarmToOthers(room, userId, nick, 'タイムストップ', cur => {
-          cur.answerMs = 7000;
-        });
+        applyHarmToOthers(room, userId, itemId, 'answerMs', 7000);
         break;
       case 'mirror':
-        applyHarmToOthers(room, userId, nick, 'ミラー文字', cur => {
-          cur.mirror = true;
-        });
+        applyHarmToOthers(room, userId, itemId, 'mirror', true);
         break;
       case 'jackpot':
         room.playerBenefits.set(userId, { ...(room.playerBenefits.get(userId) || {}), jackpot: true });
@@ -979,11 +973,13 @@ function handleCorrect(room) {
   if (ben && p) {
     if (ben.bonusQ) {
       bonus += ben.bonusQ;
+      emitItemAnimation(room, 'bonusQ', winnerId);
       pushItemFeed(room, `${p.nickname}さんの問題番号ボーナス +${ben.bonusQ}点！`);
       delete ben.bonusQ;
     }
     if (ben.lucky3) {
       bonus += 3;
+      emitItemAnimation(room, 'lucky3', winnerId);
       pushItemFeed(room, `${p.nickname}さんのラッキー+3点！`);
       delete ben.lucky3;
     }
@@ -991,12 +987,14 @@ function handleCorrect(room) {
   let total = pts + bonus;
   if (ben && ben.underdog2x && p) {
     const doubled = total * 2;
+    emitItemAnimation(room, 'underdog2x', winnerId);
     pushItemFeed(room, `${p.nickname}さんの下克上ダブル！ ${total}点→${doubled}点`);
     total = doubled;
     delete ben.underdog2x;
   }
   if (ben && ben.jackpot && p) {
     const doubled = total * 2;
+    emitItemAnimation(room, 'jackpot', winnerId);
     pushItemFeed(room, `${p.nickname}さんのジャックポット！ ${total}点→${doubled}点`);
     total = doubled;
     delete ben.jackpot;

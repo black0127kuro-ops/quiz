@@ -6,7 +6,10 @@
   <title>使い方 | 早押しクイズ</title>
   <link rel="stylesheet" href="/theme.css">
   <link rel="stylesheet" href="/reading.css">
+  <link rel="stylesheet" href="/item-motion.css">
   <script defer src="/items-catalog.js"></script>
+  <script defer src="/item-art.js"></script>
+  <script defer src="/item-motion.js"></script>
   <script defer src="/guide.js"></script>
 </head>
 <body>
@@ -56,6 +59,17 @@
           <details><summary>司会のキーボード操作</summary><p><kbd>Space</kbd> で進行、<kbd>O</kbd> または <kbd>1</kbd> で正解、<kbd>X</kbd> または <kbd>2</kbd> で不正解。<kbd>?</kbd> で一覧を開けます。文字を入力している間は、入力が優先されます。</p></details>
         </section>
         <section id="items"><h2>お助けアイテム</h2>
+          <div class="animation-demo" id="item-animations">
+            <h3>アイテムの演出を試す</h3>
+            <label for="animation-choice">アイテム</label>
+            <select id="animation-choice"></select>
+            <div class="animation-demo__stage"><div id="animation-sample" hidden></div></div>
+            <div class="animation-demo__controls">
+              <button type="button" class="btn" id="preview-use">使用時を再生</button>
+              <button type="button" class="btn ghost" id="preview-effect">発動時を再生</button>
+            </div>
+            <p id="animation-description"></p>
+          </div>
           <h3>配る</h3>
           <p>司会席の「お助けアイテム」で、第1問の前に使う種類を選びます。「選択を外す」を押すと0種類になり、配布も止まります。種類は第1問の開始時に確定します。</p>
           <p>第1問の前か、問題が終了してから次の問題を出すまでの間に配れます。誰も押していない問題は、司会が「正解を公開」すると終了します。配布先は接続中の参加者です。「4位以下の人に配る」は同じ得点を同順位として判定します。</p>

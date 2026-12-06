@@ -2,6 +2,7 @@
 (() => {
   const el = id => document.getElementById(id);
   const socket = io({ autoConnect: false });
+  const motion = window.QuizItemMotion.mount(document.querySelector('[data-item-motion]'));
   const normalizeCode = value => value.normalize('NFKC').trim();
   let code = normalizeCode(new URLSearchParams(location.search).get('code') || '');
   let state = null;
@@ -14,6 +15,7 @@
     el('connection').hidden = !message;
   }
   function showEntry(message, focus = true) {
+    motion.clear();
     joined = false;
     state = null;
     shownCharacters = 0;
@@ -78,6 +80,7 @@
     });
   });
   socket.on('disconnect', reason => {
+    motion.clear();
     joined = false;
     clearInterval(timer);
     el('aud-answer').hidden = true;
@@ -85,6 +88,10 @@
   });
   socket.on('connect_error', () => notice('接続を待っています。自動で再接続します。'));
   socket.on('roomClosed', () => showEntry('この部屋の投影は終了しました。'));
+  socket.on('itemAnimation', event => motion.play(event));
+  for (const event of ['questionPrepared', 'nextQuestion', 'quizReplayed', 'showResults']) {
+    socket.on(event, () => motion.clear());
+  }
   function row(label, name, value) {
     const li = document.createElement('li');
     for (const part of [label, name, value]) {
@@ -169,6 +176,7 @@
   socket.on('state', s => {
     if (!joined || s.code !== code) return;
     state = s;
+    motion.setEnabled(s.itemsEnabled && s.hostConnected !== false && !s.results);
     notice(s.hostConnected === false ? '司会の再接続を待っています。' : '');
     el('q-index').textContent = s.questionActive && s.qNumber ? '第' + s.qNumber + '問' : s.qNumber ? '次の問題' : '問題';
     el('phase-label').textContent = phaseName(s);

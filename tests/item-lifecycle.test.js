@@ -161,10 +161,15 @@ test('a score transfer that no longer qualifies restores the card and its allowa
   await until(() => game.host.state.players.some(p => p.score === 2));
   assert.ok((await game.grant(user, 'swap_leader')).ok);
   assert.ok((await use(user, 'swap_leader')).ok);
+  user.close();
   adjust(5);
   await until(() => game.host.state.players.some(p => p.score === 7));
   await game.hostRequest('host:startQuestionAt', { index: 0 });
-  await until(() => user.inventory.queued === null && user.inventory.held.swap_leader === 1);
-  assert.deepEqual(user.inventory.uses, {});
+  const returning = await game.join('挑戦者', user.seat.playerToken);
+  await until(() => returning.history.some(msg => msg.scope === 'private' && msg.text.includes('手持ちに戻しました')));
+  assert.equal(returning.inventory.queued, null);
+  assert.equal(returning.inventory.held.swap_leader, 1);
+  assert.deepEqual(returning.inventory.uses, {});
+  assert.ok(!leader.feed.some(msg => msg.text.includes('手持ちに戻しました')));
   assert.equal(game.host.state.players.find(p => p.id === leader.seat.playerId).score, 7);
 });

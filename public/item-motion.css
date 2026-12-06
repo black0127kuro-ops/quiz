@@ -49,6 +49,9 @@
 .audience-page .item-motion {
   margin-block-start: 10px;
 }
+.items-grid > .item-motion {
+  grid-column: 1 / -1;
+}
 .audience-page .item-motion {
   --motion-art-width: clamp(120px, 15vw, 240px);
 }

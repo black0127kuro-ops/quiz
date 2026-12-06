@@ -24,6 +24,12 @@
   .animation-demo__stage .item-motion__copy { max-width: 100%; }
 }
 .animation-demo__controls { display:flex; flex-wrap:wrap; gap:8px; }
+.spot-practice { margin:22px 0; padding:clamp(12px,2.5vw,24px); background:var(--panel); border:1px solid var(--border); border-top:3px solid var(--text); scroll-margin-top:12px; }
+.reading-content .spot-practice h3 { margin:0; font:700 22px/1.4 var(--font-title); }
+.spot-practice .answer-board-title { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.spot-practice .answer-map { margin-top:12px; }
+.spot-practice .digital-answer-form { margin-top:10px; }
+.spot-practice #spot-feedback:empty { display:none; }
 .reading-content .animation-demo p { margin: 12px 0 0; color: var(--muted); }
 .reading-content p, .terms-section p, .terms-section li { font-size: 15px; line-height: 1.9; margin: .6em 0; }
 .instructions { padding-left: 1.5em; }

@@ -78,7 +78,7 @@ const ITEM_CATALOG = [
     id: 'timestop',
     name: 'タイムストップ',
     emoji: '⏱️',
-    desc: '次の問題で、ほかの参加者が声で答えられる時間を10秒から7秒に短くします。',
+    desc: '次の問題で、ほかの参加者の回答時間を3秒短くします。通常の10秒なら7秒になります。',
     once: false,
     maxUses: 2
   },

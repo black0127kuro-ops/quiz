@@ -5,6 +5,7 @@
   <title>会場投影｜早押しクイズ</title>
   <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/player.css">
   <link rel="stylesheet" href="/item-motion.css">
+  <link rel="stylesheet" href="/answer-board.css">
 </head>
 <body class="seat-page audience-page">
   <header class="site-header"><div class="site-header-inner">
@@ -24,6 +25,7 @@
           <div class="question-board aud-board"><div class="board-top"><span id="q-index">問題</span><span id="phase-label"></span></div>
             <p id="board-wait" class="board-wait">最初の問題を待っています。</p><div id="question" class="aud-question"></div>
           </div>
+          <section id="answer-board" class="answer-board" hidden></section>
           <p class="seat-timer" id="aud-answer" hidden><span id="aud-who"></span><span><b id="aud-timer"></b> 秒</span></p>
           <p id="judge-note" class="judge-note" role="status" hidden></p>
           <div id="explanation" class="seat-explanation"><h2>正解と解説</h2><p id="exp-answer"></p><p id="exp-text"></p></div>
@@ -37,6 +39,7 @@
   </main>
   <script src="/socket.io/socket.io.js"></script>
   <script src="/items-catalog.js"></script><script src="/item-art.js"></script><script src="/item-motion.js"></script>
+  <script src="/answer-board.js"></script>
   <script src="/audience.js"></script>
 </body>
 </html>

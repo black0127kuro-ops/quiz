@@ -17,6 +17,7 @@ const http = require('http');
 const crypto = require('crypto');
 const express = require('express');
 const { Server } = require('socket.io');
+const AnswerFormats = require('./public/answer-formats');
 const ITEM_CATALOG = require('./public/items-catalog.js');
 const ITEM_BY_ID = Object.fromEntries(ITEM_CATALOG.map(it => [it.id, it]));
 const DEFAULT_ENABLED_ITEMS = ITEM_CATALOG.map(item => item.id);
@@ -148,6 +149,7 @@ function sanitizeQuestions(arr, previous) {
       id,
       text: String(q.text || '').slice(0, 2000),
       answer: String(q.answer || '').slice(0, 500),
+      format: AnswerFormats.normalizeFormat(q.format),
       explanation: String(q.explanation || '').slice(0, 2000),
       points: Number.isFinite(Number(q.points)) ? Math.max(-99, Math.min(999, Math.round(Number(q.points)))) : 1
     };
@@ -159,6 +161,13 @@ function sanitizeQuestions(arr, previous) {
 // ----------------------------------------------------------------------
 const rooms = new Map();
 const RECONNECT_GRACE_MS = 60000;
+
+app.get('/api/rooms/:code/round-image/:key', (req, res) => {
+  const image = rooms.get(req.params.code)?.roundImage;
+  res.setHeader('Cache-Control', 'no-store');
+  if (!image || image.key !== req.params.key) return res.sendStatus(404);
+  res.type(image.mime).send(image.bytes);
+});
 
 function generateRoomCode() {
   const first = crypto.randomInt(9000);
@@ -182,6 +191,8 @@ function makeRoom(hostSocketId) {
     lastJudgement: null,
     questionSettled: false,
     activeQuestion: null,
+    answerFormat: null,
+    roundImage: null,
 
     // ホストが編集中の問題リスト
     questions: [],
@@ -565,7 +576,7 @@ function applyItemQueueForQuestion(room) {
         room.playerBenefits.set(userId, { ...(room.playerBenefits.get(userId) || {}), lucky3: true });
         break;
       case 'timestop':
-        applyHarmToOthers(room, userId, itemId, 'answerMs', 7000);
+        applyHarmToOthers(room, userId, itemId, 'answerMs', roundAnswerMs(room) - 3000);
         break;
       case 'mirror':
         applyHarmToOthers(room, userId, itemId, 'mirror', true);
@@ -632,7 +643,7 @@ function isBuzzOpen(room) {
 
 function nextQuestionIndex(room) {
   if (room.currentIndex < 0) return -1;
-  return room.questions.findIndex((question, index) => index > room.currentIndex && question.text.trim());
+  return room.questions.findIndex((q, i) => i > room.currentIndex && q.text.trim() && !AnswerFormats.validateFormat(q));
 }
 
 function visibleJudgement(room) {
@@ -662,6 +673,7 @@ function publicState(room, forHost = false) {
     buzzOpen: isBuzzOpen(room),
     questionSettled: room.questionSettled,
     questionActive: Boolean(room.activeQuestion),
+    answerFormat: room.answerFormat,
     lastJudgement: forHost ? room.lastJudgement : visibleJudgement(room),
     results: room.results,
     explanation: room.explanation,
@@ -685,6 +697,7 @@ function publicState(room, forHost = false) {
     missed: Array.from(room.missed),
     answeringId: room.answeringId,
     answerDeadline: room.answerDeadline,
+    answerMs: room.answeringId ? playerAnswerMs(room, room.answeringId) : null,
     autoAdvanceDeadline: room.autoAdvanceDeadline,
     currentIndex: room.currentIndex,
     questionsCount: room.questions.length,
@@ -847,7 +860,18 @@ const TITLE_INTRO_MS = 1800;
 function startQuestionWithTitle(room) {
   ensureRoomTracking(room);
   clearPublishedAnswers(room);
-  room.activeQuestion = { ...room.questions[room.currentIndex] };
+  room.activeQuestion = { ...(room.questions[room.currentIndex] || { text: room.question }) };
+  room.answerFormat = AnswerFormats.publicFormat(room.activeQuestion);
+  if (room.answerFormat.type === 'point') {
+    const image = room.answerFormat.image;
+    const key = crypto.randomUUID();
+    room.roundImage = {
+      key,
+      mime: image.slice(5, image.indexOf(';')),
+      bytes: Buffer.from(image.slice(image.indexOf(',') + 1), 'base64')
+    };
+    room.answerFormat = { ...room.answerFormat, image: '/api/rooms/' + room.code + '/round-image/' + key };
+  }
   // 既存タイマをクリア
   clearRevealTimer(room);
   // questionStartedAt はリビール開始時に確定（タイトル中のバズ受付を防ぐため null のまま）
@@ -877,7 +901,7 @@ function startQuestionWithTitle(room) {
         mirror: !!v.mirror,
         flash: !!v.flash,
         slow2x: !!v.slow2x,
-        answerMs: v.answerMs || 10000,
+        answerMs: playerAnswerMs(room, sid),
         fullText: v.flash ? room.question : ''
       }
     });
@@ -916,11 +940,19 @@ function isCurrentAnswer(room, answeringId, answerDeadline) {
     (answerDeadline === undefined || answerDeadline === room.answerDeadline);
 }
 
+function roundAnswerMs(room) {
+  const format = room.activeQuestion?.format;
+  return format?.type === 'point' ? (format.seconds ?? 10) * 1000 : 10000;
+}
+
+function playerAnswerMs(room, playerId) {
+  return room.questionItemEffects.get(playerId)?.answerMs ?? roundAnswerMs(room);
+}
+
 function startAnswerCountdown(room, socketId) {
   clearAnswerTimer(room);
   room.answeringId = socketId;
-  const v = room.questionItemEffects.get(socketId) || {};
-  const answerMs = v.answerMs || 10000;
+  const answerMs = playerAnswerMs(room, socketId);
   room.answerDeadline = Date.now() + answerMs;
   io.to(room.code).emit('answerStart', {
     socketId,
@@ -1008,6 +1040,8 @@ function handleCorrect(room) {
 
 function clearPublishedAnswers(room) {
   room.activeQuestion = null;
+  room.answerFormat = null;
+  room.roundImage = null;
   room.lastJudgement = null;
   room.questionSettled = false;
   room.explanation = null;
@@ -1021,10 +1055,10 @@ function sendExplanation(room) {
   const q = room.activeQuestion;
   if (!q) return;
   const payload = {
-    answer: q.answer || '',
+    ...AnswerFormats.solution(q),
     explanation: q.explanation || ''
   };
-  if (!payload.answer && !payload.explanation) return;
+  if (!payload.answer && !payload.explanation && !payload.point) return;
   room.explanation = payload;
   io.to(room.code).emit('showExplanation', payload);
 }
@@ -1224,7 +1258,7 @@ io.on('connection', (socket) => {
       flip: !!effects.flip,
       mirror: !!effects.mirror,
       slow2x: !!effects.slow2x,
-      answerMs: effects.answerMs || 10000
+      answerMs: playerAnswerMs(room, id)
     } : null;
     ack({ ok: true, code: room.code, nickname: p.nickname, playerId: id, playerToken: p.token, itemEffects });
     broadcastState(room);
@@ -1270,11 +1304,40 @@ io.on('connection', (socket) => {
     }
   });
 
+  // --- 回答権を持つ参加者の自動採点 ---
+  socket.on('submitAnswer', ({ qNumber, answerDeadline, value }, ack) => {
+    const { roomCode, role, playerId } = socket.data;
+    const room = rooms.get(roomCode);
+    if (role !== 'player' || !room || room.players.get(playerId)?.socketId !== socket.id ||
+        room.answeringId !== playerId || room.questionSettled || room.results) {
+      return ack({ ok: false, error: 'not_answering' });
+    }
+    if (qNumber !== room.qNumber || answerDeadline !== room.answerDeadline) {
+      return ack({ ok: false, error: 'stale_turn' });
+    }
+    if (room.answerFormat.type === 'oral') return ack({ ok: false, error: 'oral_only' });
+    if (Date.now() >= room.answerDeadline) {
+      handleIncorrect(room, true);
+      return ack({ ok: false, error: 'expired' });
+    }
+    const correct = AnswerFormats.grade(room.activeQuestion, value);
+    if (correct === null) return ack({ ok: false, error: 'invalid_answer' });
+    if (correct) handleCorrect(room);
+    else handleIncorrect(room, false);
+    ack({ ok: true, correct });
+  });
+
   // --- 問題リスト操作（ホスト） ---
   socket.on('host:setQuestions', ({ code, questions }, ack) => {
     const room = resolveHostRoom(socket, code);
     if (!room) return ack && ack({ ok: false, error: 'not_host' });
     if (!Array.isArray(questions)) return ack({ ok: false, error: 'invalid_questions' });
+    const sizeError = AnswerFormats.setSizeError(questions);
+    if (sizeError) return ack({ ok: false, error: 'set_too_large', message: sizeError });
+    for (const [index, q] of questions.entries()) {
+      const message = AnswerFormats.draftError(q?.format);
+      if (message) return ack({ ok: false, error: 'invalid_format', message, index });
+    }
     const selected = room.activeQuestion || room.questions[room.currentIndex];
     room.questions = sanitizeQuestions(questions, room.questions);
     if (selected) {
@@ -1325,6 +1388,8 @@ io.on('connection', (socket) => {
     if (room.pendingRevealTimer && room.currentIndex === i) return ack({ ok: true });
     const q = room.questions[i];
     if (!q.text.trim()) return ack({ ok: false, error: 'empty_question' });
+    const error = AnswerFormats.validateFormat(q);
+    if (error) return ack({ ok: false, error: 'invalid_format', message: error });
     updateItemsConfig(room, itemsEnabled, enabledIds);
     room.currentIndex = i;
     room.question = q.text || '';
@@ -1355,6 +1420,7 @@ io.on('connection', (socket) => {
     const room = resolveHostRoom(socket, code);
     if (!room) return;
     if (room.pendingRevealTimer || !room.question.trim()) return;
+    if (room.currentIndex >= 0 && AnswerFormats.validateFormat(room.questions[room.currentIndex])) return;
     updateItemsConfig(room, itemsEnabled, enabledIds);
     resetBuzzesAndAnswer(room);
     clearAutoAdvance(room);
@@ -1416,7 +1482,7 @@ io.on('connection', (socket) => {
 
   socket.on('host:correct', ({ code, answeringId, answerDeadline } = {}) => {
     const room = resolveHostRoom(socket, code);
-    if (isCurrentAnswer(room, answeringId, answerDeadline)) handleCorrect(room);
+    if (room?.answerFormat?.type === 'oral' && isCurrentAnswer(room, answeringId, answerDeadline)) handleCorrect(room);
   });
 
   socket.on('host:grantItem', ({ code, mode = 'random', itemId, targetSocketId } = {}, ack) => {
@@ -1450,7 +1516,7 @@ io.on('connection', (socket) => {
   });
   socket.on('host:wrong', ({ code, answeringId, answerDeadline } = {}) => {
     const room = resolveHostRoom(socket, code);
-    if (isCurrentAnswer(room, answeringId, answerDeadline)) handleIncorrect(room, false);
+    if (room?.answerFormat?.type === 'oral' && isCurrentAnswer(room, answeringId, answerDeadline)) handleIncorrect(room, false);
   });
 
   // 結果発表

@@ -7,9 +7,12 @@
   <link rel="stylesheet" href="/theme.css">
   <link rel="stylesheet" href="/reading.css">
   <link rel="stylesheet" href="/item-motion.css">
+  <link rel="stylesheet" href="/answer-board.css">
   <script defer src="/items-catalog.js"></script>
   <script defer src="/item-art.js"></script>
   <script defer src="/item-motion.js"></script>
+  <script defer src="/answer-formats.js"></script>
+  <script defer src="/answer-board.js"></script>
   <script defer src="/guide.js"></script>
 </head>
 <body>
@@ -21,18 +24,18 @@
   <main id="main" class="reading-wrap">
     <header class="reading-title">
       <h1>使い方</h1>
-      <p>答えがわかったら早押し。自分の番になったら、声に出して答えます。</p>
+      <p>答えがわかったら早押し。自分の番になったら、その問題の形式に合わせて答えます。</p>
     </header>
     <div class="reading-grid">
       <nav class="contents-nav" aria-label="目次">
-        <h2>目次</h2><a href="#player">クイズに参加する</a><a href="#host">クイズを開催する</a><a href="#flow">出題と判定</a><a href="#items">お助けアイテム</a><a href="#faq">困ったとき</a>
+        <h2>目次</h2><a href="#player">クイズに参加する</a><a href="#host">クイズを開催する</a><a href="#answer-formats">回答形式</a><a href="#flow">出題と判定</a><a href="#items">お助けアイテム</a><a href="#faq">困ったとき</a>
       </nav>
       <div class="reading-content">
         <section id="player"><h2>クイズに参加する</h2>
           <ol class="instructions">
             <li>トップで、司会から聞いた<strong>4桁の部屋番号</strong>とニックネームを入力し、「参加する」を押します。</li>
             <li>出題が始まったら、答えがわかったところで<strong>「押」</strong>を押します。キーボードではスペースキーも使えます。早押しは先着5人までです。</li>
-            <li>自分の番が表示されたら、残り時間内に声に出して答えます。司会が判定すると、画面に結果が表示されます。</li>
+            <li>自分の番が表示されたら、残り時間内に答えます。口頭の問題は声で答えます。ほかの形式では自分の回答席から送信し、その場で結果を確認できます。</li>
           </ol>
           <p>受付中はほかの人が回答している間も順番に並べます。押す位置やボタンの見た目は、回答席の設定で変更できます。</p>
         </section>
@@ -46,11 +49,30 @@
           <h3>効果音を試す</h3>
           <p>音は司会の端末から再生します。正解音を鳴らすには、効果音設定で「正解」に内蔵音を選び、試聴してください。自分の音声ファイルもこの端末に読み込めます。</p>
         </section>
+        <section id="answer-formats"><h2>回答形式</h2>
+          <p>司会席の問題編集で、1問ごとに形式を選びます。1つのセットに複数の形式を混ぜられます。以前に作った問題は口頭で出題できます。</p>
+          <dl class="key-list">
+            <dt>口頭</dt><dd>参加者が声で答え、司会が「正解」か「不正解」を押します。</dd>
+            <dt>選択式</dt><dd>司会は2〜6個の選択肢を用意して、正解を1つ指定します。参加者は自分の番に1つ選んで答えます。</dd>
+            <dt>文字入力</dt><dd>参加者は答えを入力して送信します。全角と半角、英字の大文字と小文字、ひらがなとカタカナは同じ答えとして判定します。漢字と読み方の両方を認めたいときは、司会が別の正解も登録できます。</dd>
+            <dt>○×</dt><dd>司会は文の正誤を設定し、参加者は○か×を選んで答えます。</dd>
+            <dt>箇所指摘・間違い探し</dt><dd>画像を1枚使うほか、お手本と回答用の絵を2枚並べて出題できます。司会は正解箇所を最大8つまで指定し、それぞれの許容範囲を調整します。「どれか1つ」なら1か所、「全部」なら指定数の違いを見つけて送信します。正解の範囲は採点後に会場にも表示されます。</dd>
+          </dl>
+          <p>参加者は画像をクリックまたはタッチして印を置きます。選び直してからまとめて送信できます。間違い探しに使う回答時間は、司会が1問ごとに10〜120秒で決められます。</p>
+          <div class="spot-practice" id="spot-practice">
+            <h3>港の間違い探し</h3>
+            <p>左がお手本です。右の絵で違うところを3つ選んでください。</p>
+            <div id="practice-spots" class="answer-board" hidden></div>
+            <p id="spot-feedback" role="status"></p>
+            <button type="button" id="spot-reset" class="btn ghost" hidden>もう一度遊ぶ</button>
+          </div>
+          <p><a href="/examples/answer-formats.json" download="回答形式を試す5問.json">間違い探し入りの5問セットをダウンロード</a>。司会席の「ファイルから開く」で読み込むと、5問目で港の絵を見比べて3つの違いを探せます。</p>
+        </section>
         <section id="flow"><h2>出題と判定</h2>
           <p>問題を選んで出題すると、問題文が少しずつ表示されます。最初の早押しで文字が止まり、回答時間が始まります。</p>
           <dl class="key-list">
             <dt>正解</dt><dd>回答した人に、その問題の配点を加えます。</dd>
-            <dt>不正解・時間切れ</dt><dd>次の人へ回答権が移ります。標準の回答時間は1人10秒です。</dd>
+            <dt>不正解・時間切れ</dt><dd>次の人へ回答権が移ります。標準の回答時間は1人10秒です。箇所指摘では司会が設定した時間が使われます。</dd>
             <dt>正解と解説</dt><dd>誰かが正解するか、回答待ちの全員が不正解になると、登録した正解と解説を公開します。誰も押さない問題を終えるときは、司会席の「正解を公開」を使います。</dd>
             <dt>続きを流す</dt><dd>問題文の途中で早押しがあったとき、司会が選べます。その問題の回答順と残り時間を取り消して、止まった文字から再開します。全員がもう一度押せます。得点は引き継ぎます。</dd>
             <dt>自動で次の問題へ</dt><dd>誰も押さずに問題文が最後まで流れたときや、回答待ちの全員が不正解になったときは、次の問題があれば30秒後に出題します。問題文が空の下書きは飛ばします。</dd>

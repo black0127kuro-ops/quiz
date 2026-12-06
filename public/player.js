@@ -295,6 +295,7 @@
   const boardWait = document.getElementById('board-wait');
   const buzzStatus = document.getElementById('buzz-status');
   const buzzInstruction = document.getElementById('buzz-instruction');
+  const answerBoard = window.QuizAnswerBoard.mount(document.getElementById('answer-board'), submitAnswer);
   const resultsDialog = document.getElementById('results-backdrop');
   let sentBuzz = false;
   let resultsShown = false;
@@ -302,6 +303,8 @@
 
   let myPlayerId = null;
   let lastState = null;
+  let boardTurn = null;
+  let submittedTurn = null;
   let serverClockOffset = 0;
   function roomTime() {
     return performance.now() + serverClockOffset;
@@ -735,10 +738,42 @@
   function renderScoreboard(state) {
     renderScores(scoreList, rankPlayers(state.players));
   }
+  function currentAnswerTurn(state) {
+    if (!joined || !socket.connected || !state?.hostConnected || state.results || state.questionSettled ||
+        !state.answerFormat || state.answerFormat.type === 'oral' || state.answeringId !== myPlayerId || !state.answerDeadline) return null;
+    return state.qNumber + ':' + state.answerDeadline;
+  }
+  function submitAnswer(value) {
+    const turn = currentAnswerTurn(lastState);
+    if (!turn || submittedTurn === turn) return;
+    if (lastState.answerDeadline <= roomTime()) {
+      answerBoard.setStatus('回答時間が終了しました。', true);
+      return;
+    }
+    submittedTurn = turn;
+    answerBoard.setStatus('回答を送信しています。', true);
+    const { qNumber, answerDeadline } = lastState;
+    socket.timeout(3500).emit('submitAnswer', { qNumber, answerDeadline, value }, (error, res) => {
+      if (turn !== currentAnswerTurn(lastState)) return;
+      if (error) { answerBoard.setStatus('送信結果を確認しています。判定をお待ちください。', true); return; }
+      if (res?.ok) { answerBoard.setStatus('回答を送信しました。', true); return; }
+      if (res?.error === 'invalid_answer') {
+        submittedTurn = null;
+        answerBoard.setStatus('回答を確認して、もう一度送信してください。', false);
+      } else answerBoard.setStatus('この回答の受付は終了しました。', true);
+    });
+  }
   function updateBuzzButton(state) {
     const buzzes = state?.buzzes || [];
     const index = buzzes.findIndex(b => b.socketId === myPlayerId);
     const answered = state?.missed?.includes(myPlayerId);
+    const format = state?.questionActive && !state.results ? state.answerFormat : null;
+    const turn = currentAnswerTurn(state);
+    const focusBoard = turn && turn !== boardTurn && (keyboardBuzz || document.activeElement === buzzBtn || document.activeElement === buzzStatus);
+    boardTurn = turn;
+    answerBoard.update(format, state?.qNumber, turn, state?.questionSettled ? state.explanation : null);
+    buzzRow.classList.toggle('digital-question', Boolean(format && format.type !== 'oral'));
+    buzzRow.classList.toggle('digital-turn', Boolean(turn));
     const active = joined && socket.connected && state?.hostConnected && state.buzzOpen &&
       !state.results && !state.questionSettled && !titleActive && index < 0 && !answered && buzzes.length < 5;
     buzzBtn.disabled = !active || sentBuzz;
@@ -747,7 +782,11 @@
     if (!joined || !state) { status = '接続中'; hint = '部屋に接続しています。'; }
     else if (!state.hostConnected) { status = '司会の接続待ち'; hint = '接続が戻るまでお待ちください。'; }
     else if (state.results) { status = '結果発表'; hint = '今回のクイズは終了しました。'; }
-    else if (state.answeringId === myPlayerId) { status = 'あなたの番です'; hint = '声に出して答えてください。'; }
+    else if (state.answeringId === myPlayerId) {
+      status = 'あなたの番です';
+      hint = turn ? ({ choice: '選択肢を押すと回答を送信します。', boolean: '○か×を押すと回答を送信します。',
+        text: '答えを入力して送信してください。', point: '画像で位置を選んで送信してください。' }[format.type]) : '声に出して答えてください。';
+    }
     else if (answered || state.questionSettled) { status = '受付終了'; hint = '次の出題をお待ちください。'; }
     else if (index >= 0) { status = `${index + 1}番目に受付`; hint = 'あなたの順番になったらお知らせします。'; }
     else if (sentBuzz) { status = '送信中'; hint = '早押しの受付を確認しています。'; }
@@ -757,7 +796,10 @@
     } else if (buzzes.length >= 5) { status = '受付終了'; hint = '先着5人がそろいました。'; }
     if (buzzStatus.textContent !== status) buzzStatus.textContent = status;
     buzzInstruction.textContent = hint;
-    if (keyboardBuzz && state?.answeringId === myPlayerId && document.activeElement === document.body) {
+    if (focusBoard) {
+      answerBoard.focus();
+      keyboardBuzz = false;
+    } else if (keyboardBuzz && state?.answeringId === myPlayerId && document.activeElement === document.body) {
       buzzStatus.focus({ preventScroll: true });
       keyboardBuzz = false;
     }

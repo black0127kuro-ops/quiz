@@ -8,6 +8,7 @@
   const status = document.getElementById('connection-status');
   const workspace = document.getElementById('host-workspace');
   const motion = window.QuizItemMotion.mount(document.querySelector('[data-item-motion]'));
+  const formats = window.QuizAnswerFormats;
   document.getElementById('room-code').textContent = roomCode || '----';
 
   // ----- 入口で作成した部屋に司会として再接続 -----
@@ -25,10 +26,7 @@
     else socket.emit(event, payload);
   }
   function isQuestionEditorFocused() {
-    const el = document.activeElement;
-    if (!el) return false;
-    return el === editText || el === editAnswer || el === editExplanation
-      || el === editPoints;
+    return qEditWrap.contains(document.activeElement);
   }
 
   /** サーバーからの一覧同期（入力中の上書きはしない） */
@@ -106,6 +104,22 @@
   const editAnswer = document.getElementById('edit-answer');
   const editPoints = document.getElementById('edit-points');
   const editExplanation = document.getElementById('edit-explanation');
+  const editType = document.getElementById('edit-type');
+  const optionRows = document.getElementById('edit-options');
+  const editVariants = document.getElementById('edit-variants');
+  const pointFile = document.getElementById('point-file');
+  const pointMessage = document.getElementById('point-message');
+  const pointImage = document.getElementById('point-image');
+  const pointSurface = document.getElementById('point-surface');
+  const pointAlt = document.getElementById('point-alt');
+  const pointX = document.getElementById('point-x');
+  const pointY = document.getElementById('point-y');
+  const pointRadius = document.getElementById('point-radius');
+  const pointTarget = document.getElementById('point-target');
+  const pointRule = document.getElementById('point-rule');
+  const pointSeconds = document.getElementById('point-seconds');
+  const pointReference = document.getElementById('point-reference');
+  const pointSearch = document.getElementById('point-search');
 
   const answerBanner = document.getElementById('answer-banner-host');
   const whoEl = document.getElementById('who-host');
@@ -154,6 +168,24 @@
   let selectedIdx = -1;
   let hostCurrentIndex = -1;
   let currentAnswer = null;
+  const formatErrors = new WeakMap();
+  function questionError(q) {
+    if (!q?.text?.trim()) return '問題文を入力してください。';
+    if (!formatErrors.has(q)) formatErrors.set(q, formats.validateFormat(q));
+    return formatErrors.get(q);
+  }
+  function formatName(q) {
+    return formats.labels[q?.format?.type || 'oral'];
+  }
+  function draftError(questions) {
+    const invalid = questions.findIndex(q => formats.draftError(q.format));
+    return invalid < 0 ? formats.setSizeError(questions) :
+      '第' + (invalid + 1) + '問　' + formats.draftError(questions[invalid].format);
+  }
+  function listAnswer(q) {
+    const solution = formats.solution(q);
+    return formatName(q) + '　' + (solution.answer || '正解未設定');
+  }
 
   function unlockSound() { window.QuizSound && QuizSound.unlock(); }
   document.body.addEventListener('click', unlockSound, { once: true });
@@ -211,12 +243,12 @@
       row.querySelector('.asked-badge').hidden = !asked;
       row.querySelector('.asked-label').hidden = !asked;
       row.querySelector('.text').textContent = q.text || '(未入力)';
-      row.querySelector('.answer').textContent = '正解: ' + (q.answer || '(未設定)');
+      row.querySelector('.answer').textContent = listAnswer(q);
       const input = row.querySelector('.pts-input');
       if (input !== focused) input.value = q.points;
       row.querySelector('[data-act=up]').disabled = i === 0;
       row.querySelector('[data-act=down]').disabled = i === questions.length - 1;
-      row.querySelector('[data-act=play]').disabled = !canStart() || !q.text.trim();
+      row.querySelector('[data-act=play]').disabled = !canStart() || !!questionError(q);
     });
     rows.forEach(row => row.remove());
     if (focused) {
@@ -229,7 +261,8 @@
     const row = qListEl.querySelector(`.q-item[data-q-idx="${i}"]`);
     if (row && questions[i]) {
       row.querySelector('.text').textContent = questions[i].text || '(未入力)';
-      row.querySelector('[data-act=play]').disabled = !canStart() || !questions[i].text.trim();
+      row.querySelector('.answer').textContent = listAnswer(questions[i]);
+      row.querySelector('[data-act=play]').disabled = !canStart() || !!questionError(questions[i]);
     }
   }
   qListEl.addEventListener('change', (e) => {
@@ -279,7 +312,7 @@
     } else if (act === 'play') {
       unlockSound();
       readEditorFieldsIntoModel();
-      if (!canStart() || !questions[i].text.trim()) return;
+      if (!canStart() || questionError(questions[i])) return;
       pushQuestions(ok => { if (ok) hostStartQuestionAt(i); });
     }
   });
@@ -297,6 +330,8 @@
     editAnswer.value = q.answer || '';
     editPoints.value = (Number.isFinite(Number(q.points)) ? Number(q.points) : 1);
     editExplanation.value = q.explanation || '';
+    selectedTarget = 0;
+    showFormatEditor(q);
   }
 
   function readEditorFieldsIntoModel() {
@@ -304,11 +339,329 @@
     const q = questions[selectedIdx];
     if (!q) return;
     q.text = editText.value;
-    q.answer = editAnswer.value;
+    const type = editType.value;
+    if (type === 'oral' || type === 'text' || type === 'point') q.answer = editAnswer.value;
+    q.format = readFormat(q.format);
+    formatErrors.delete(q);
     const ptsRaw = Number(editPoints.value);
     q.points = Number.isFinite(ptsRaw) ? Math.max(-99, Math.min(999, Math.round(ptsRaw))) : 1;
     q.explanation = editExplanation.value;
   }
+  function showChoices(format) {
+    optionRows.replaceChildren();
+    format.options.forEach((value, index) => {
+      const row = document.createElement('div');
+      row.className = 'choice-row';
+      const radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.name = 'correct-option';
+      radio.setAttribute('aria-label', '選択肢' + (index + 1) + 'を正解にする');
+      radio.checked = index === format.correctIndex;
+      const label = document.createElement('label');
+      label.textContent = index + 1;
+      label.htmlFor = 'choice-value-' + index;
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.id = label.htmlFor;
+      input.maxLength = 120;
+      input.value = value;
+      input.setAttribute('aria-label', '選択肢' + (index + 1) + 'の内容');
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'choice-remove';
+      remove.textContent = '削除';
+      remove.setAttribute('aria-label', '選択肢' + (index + 1) + 'を削除');
+      remove.disabled = format.options.length <= 2;
+      row.append(radio, label, input, remove);
+      optionRows.append(row);
+    });
+    document.getElementById('add-option').disabled = format.options.length >= 6;
+  }
+  function placeMarker(marker, { x, y, radius }) {
+    marker.hidden = !Number.isFinite(x) || !Number.isFinite(y);
+    if (marker.hidden) return;
+    marker.style.left = (x * 100) + '%';
+    marker.style.top = (y * 100) + '%';
+    marker.style.width = (radius * 200) + '%';
+    marker.style.height = (radius * 200) + '%';
+  }
+  const blankTarget = () => ({ x: null, y: null, radius: .08 });
+  let selectedTarget = 0;
+  function targetsOf(f) {
+    return f?.targets?.length ? f.targets : [{ x: f?.x ?? null, y: f?.y ?? null, radius: f?.radius ?? .08 }];
+  }
+  function renderMarkers(holder, targets, active = -1) {
+    while (holder.children.length > targets.length) holder.lastElementChild.remove();
+    targets.forEach((target, i) => {
+      let marker = holder.children[i];
+      if (!marker) {
+        marker = document.createElement('span');
+        marker.className = 'point-marker';
+        const number = document.createElement('span');
+        number.className = 'point-marker-number';
+        number.textContent = i + 1;
+        marker.append(number);
+        holder.append(marker);
+      }
+      marker.classList.toggle('inactive', active >= 0 && active !== i);
+      marker.firstChild.hidden = targets.length === 1;
+      placeMarker(marker, target);
+    });
+  }
+  function selectTarget(f, index) {
+    const targets = targetsOf(f);
+    selectedTarget = Math.min(targets.length - 1, Math.max(0, index));
+    const t = targets[selectedTarget];
+    pointTarget.replaceChildren(...targets.map((p, i) => new Option('箇所 ' + (i + 1), String(i))));
+    pointTarget.value = selectedTarget;
+    document.getElementById('target-remove').disabled = targets.length <= 1;
+    document.getElementById('target-add').disabled = targets.length >= 8;
+    pointX.value = percent(t.x);
+    pointY.value = percent(t.y);
+    pointRadius.value = percent(t.radius);
+    renderMarkers(document.getElementById('point-markers'), targets, selectedTarget);
+  }
+  function replaceTargets(f, targets, index) {
+    questions[selectedIdx].format = { ...f, ...targets[0], targets };
+    selectTarget(questions[selectedIdx].format, index);
+    syncEditorToModel();
+  }
+  pointTarget.addEventListener('change', () => selectTarget(questions[selectedIdx].format, Number(pointTarget.value)));
+  document.getElementById('target-add').addEventListener('click', () => {
+    const f = questions[selectedIdx].format;
+    const targets = targetsOf(f);
+    if (targets.length < 8) replaceTargets(f, [...targets, blankTarget()], targets.length);
+  });
+  document.getElementById('target-remove').addEventListener('click', () => {
+    const f = questions[selectedIdx].format;
+    const targets = targetsOf(f);
+    if (targets.length > 1) replaceTargets(f, targets.filter((_, i) => i !== selectedTarget), selectedTarget);
+  });
+  function setImage(img, src, alt) {
+    if (!src) {
+      if (img.hasAttribute('src')) img.removeAttribute('src');
+    } else if (img.getAttribute('src') !== src) {
+      img.src = src;
+    }
+    img.alt = alt || '出題に使う画像';
+  }
+  function percent(value) { return Number.isFinite(value) ? Math.round(value * 1000) / 10 : ''; }
+  function showFormatEditor(q) {
+    const format = formats.normalizeFormat(q.format);
+    const type = format.type;
+    editType.value = type;
+    document.getElementById('edit-answer-group').hidden = !['oral', 'text', 'point'].includes(type);
+    document.querySelector('label[for="edit-answer"]').textContent = type === 'point' ? '公開する正解名（任意）' : '正解';
+    document.getElementById('edit-choice').hidden = type !== 'choice';
+    document.getElementById('edit-text-variants').hidden = type !== 'text';
+    document.getElementById('edit-boolean').hidden = type !== 'boolean';
+    document.getElementById('edit-point').hidden = type !== 'point';
+    pointFile.value = '';
+    pointReference.value = '';
+    pointSearch.value = '';
+    pointMessage.textContent = '';
+    if (type === 'choice') {
+      while (format.options.length < 2) format.options.push('');
+      showChoices(format);
+    }
+    if (type === 'text') editVariants.value = format.aliases.join('\n');
+    if (type === 'boolean') {
+      document.querySelectorAll('[name="edit-bool"]').forEach(input => {
+        input.checked = input.value === String(format.correct);
+      });
+    }
+    if (type === 'point') {
+      document.getElementById('point-controls').hidden = !format.image;
+      pointAlt.value = format.alt || '';
+      pointRule.value = format.rule === 'all' ? 'all' : 'any';
+      pointSeconds.value = format.seconds ?? 10;
+      selectTarget(format, selectedTarget);
+    }
+    setImage(pointImage, type === 'point' ? format.image : '', format.alt);
+    updateControls();
+  }
+  function readFormat(previous) {
+    const type = editType.value;
+    if (type === 'choice') {
+      const rows = [...optionRows.children];
+      const correct = rows.findIndex(row => row.querySelector('[type=radio]').checked);
+      return { type, options: rows.map(row => row.querySelector('[type=text]').value),
+        correctIndex: correct < 0 ? null : correct };
+    }
+    if (type === 'boolean') {
+      const checked = document.querySelector('[name="edit-bool"]:checked');
+      return { type, correct: checked ? checked.value === 'true' : null };
+    }
+    if (type === 'text') return { type, aliases: editVariants.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean) };
+    if (type === 'point') {
+      function fraction(input, fallback) {
+        return input.value === '' ? fallback : Math.min(Number(input.max), Math.max(Number(input.min), Number(input.value))) / 100;
+      }
+      const targets = [...targetsOf(previous)];
+      targets[selectedTarget] = { x: fraction(pointX, null), y: fraction(pointY, null), radius: fraction(pointRadius, .08) };
+      return { type, image: previous?.image || '', alt: pointAlt.value, targets, ...targets[0],
+        rule: pointRule.value, seconds: Math.min(120, Math.max(10, Math.round(Number(pointSeconds.value) || 10))) };
+    }
+    return { type: 'oral' };
+  }
+  editType.addEventListener('change', () => {
+    const q = questions[selectedIdx];
+    if (!q) return;
+    const type = editType.value;
+    q.format = type === 'choice' ? { type, options: ['', ''], correctIndex: null }
+      : type === 'point' ? { type, image: '', alt: '', ...blankTarget(), targets: [blankTarget()], rule: 'any', seconds: 30 } : { type };
+    formatErrors.delete(q);
+    showFormatEditor(q);
+    syncEditorToModel();
+  });
+  document.getElementById('add-option').addEventListener('click', () => {
+    const f = readFormat();
+    if (f.options.length === 6) return;
+    f.options.push('');
+    showChoices(f);
+    optionRows.lastElementChild.querySelector('[type=text]').focus();
+    syncEditorToModel();
+  });
+  optionRows.addEventListener('click', e => {
+    const button = e.target.closest('.choice-remove');
+    if (!button) return;
+    const index = [...optionRows.children].indexOf(button.parentElement);
+    const f = readFormat();
+    if (f.options.length <= 2) return;
+    f.options.splice(index, 1);
+    if (f.correctIndex === index) f.correctIndex = null;
+    else if (Number.isInteger(f.correctIndex) && f.correctIndex > index) f.correctIndex--;
+    showChoices(f);
+    optionRows.children[Math.min(index, f.options.length - 1)].querySelector('[type=text]').focus();
+    syncEditorToModel();
+  });
+  for (const field of [optionRows, editVariants, pointAlt, pointRule, document.getElementById('edit-boolean')]) {
+    field.addEventListener('input', syncEditorToModelNoPush);
+    field.addEventListener('change', syncEditorToModel);
+  }
+  function movePoint(x, y) {
+    pointX.value = percent(Math.min(1, Math.max(0, x)));
+    pointY.value = percent(Math.min(1, Math.max(0, y)));
+    syncEditorToModel();
+    renderMarkers(document.getElementById('point-markers'), targetsOf(questions[selectedIdx].format), selectedTarget);
+  }
+  pointSurface.addEventListener('click', e => {
+    if (!e.detail) {
+      movePoint(Number(pointX.value || 50) / 100, Number(pointY.value || 50) / 100);
+      return;
+    }
+    const box = pointImage.getBoundingClientRect();
+    if (box.width && box.height) movePoint((e.clientX - box.left) / box.width, (e.clientY - box.top) / box.height);
+  });
+  pointSurface.addEventListener('keydown', e => {
+    const offsets = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    const offset = offsets[e.key];
+    if (!offset) return;
+    e.preventDefault();
+    const step = e.shiftKey ? .05 : .01;
+    movePoint(Number(pointX.value || 50) / 100 + offset[0] * step, Number(pointY.value || 50) / 100 + offset[1] * step);
+  });
+  for (const field of [pointX, pointY, pointRadius, pointSeconds]) {
+    field.addEventListener('input', () => {
+      syncEditorToModelNoPush();
+      renderMarkers(document.getElementById('point-markers'), targetsOf(questions[selectedIdx].format), selectedTarget);
+    });
+    field.addEventListener('change', () => {
+      syncEditorToModel();
+      const format = questions[selectedIdx].format;
+      pointSeconds.value = format.seconds;
+      selectTarget(format, selectedTarget);
+    });
+  }
+  async function decodePointFile(file) {
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) throw new Error('PNG・JPEG・WebPの画像を選んでください。');
+    const source = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.src = source;
+      await img.decode();
+      return img;
+    } finally { URL.revokeObjectURL(source); }
+  }
+  function comparePictures(images) {
+    const panelWidth = 600, gap = 12, heading = 52;
+    const heights = images.map(img => panelWidth * img.naturalHeight / img.naturalWidth);
+    const panelHeight = Math.min(720, Math.max(...heights));
+    const canvas = document.createElement('canvas');
+    canvas.width = 2 * panelWidth + gap;
+    canvas.height = Math.ceil(heading + panelHeight);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#f6f2e7';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    images.forEach((img, i) => {
+      const left = i * (panelWidth + gap);
+      ctx.fillStyle = '#283746';
+      ctx.fillRect(left, 0, panelWidth, heading);
+      ctx.fillStyle = '#fff9e9';
+      ctx.font = 'bold 27px sans-serif';
+      ctx.fillText(i ? '右　探す画像' : '左　見本', left + 16, 35);
+      const scale = Math.min(panelWidth / img.naturalWidth, panelHeight / img.naturalHeight);
+      const w = img.naturalWidth * scale, h = img.naturalHeight * scale;
+      ctx.drawImage(img, left + (panelWidth - w) / 2, heading + (panelHeight - h) / 2, w, h);
+    });
+    return canvas;
+  }
+  async function preparePointImage(files) {
+    const images = await Promise.all(files.map(decodePointFile));
+    const src = images.length === 1 ? images[0] : comparePictures(images);
+    const width = src.naturalWidth || src.width, height = src.naturalHeight || src.height;
+    for (const longest of [images.length === 2 ? 1200 : 900, 720, 540, 360]) {
+      const scale = Math.min(1, longest / Math.max(width, height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(width * scale));
+      canvas.height = Math.max(1, Math.round(height * scale));
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(src, 0, 0, canvas.width, canvas.height);
+      for (const quality of [.85, .65]) {
+        let data = canvas.toDataURL('image/webp', quality);
+        if (!data.startsWith('data:image/webp;')) data = canvas.toDataURL('image/jpeg', quality);
+        if (data.length <= formats.MAX_IMAGE_LENGTH) return data;
+      }
+    }
+    throw new Error('画像を小さくして選び直してください。');
+  }
+  let imageSelection = 0;
+  async function applyPointImage(files) {
+    const q = questions[selectedIdx];
+    if (!q) return;
+    const version = ++imageSelection;
+    pointMessage.textContent = '画像を読み込んでいます…';
+    try {
+      const image = await preparePointImage(files);
+      if (imageSelection !== version || questions[selectedIdx] !== q || q.format?.type !== 'point') return;
+      const format = { ...q.format, image, ...blankTarget(), targets: [blankTarget()] };
+      const sizeError = formats.setSizeError(questions.map(it => it === q ? { ...q, format } : it));
+      if (sizeError) throw new Error(sizeError);
+      q.format = format;
+      formatErrors.delete(q);
+      selectedTarget = 0;
+      showFormatEditor(q);
+      syncEditorToModel();
+      pointMessage.textContent = files.length === 2 ? '見本と探す画像を並べました。右側に正解の箇所を置いてください。' : '画像を用意しました。正解の位置を指定してください。';
+    } catch (error) {
+      if (imageSelection === version && questions[selectedIdx] === q) pointMessage.textContent =
+        error.name === 'EncodingError' ? '画像を読み込めませんでした。別の画像を選んでください。' : error.message;
+    } finally {
+      if (imageSelection === version && questions[selectedIdx] === q) pointFile.value = '';
+    }
+  }
+  pointFile.addEventListener('change', () => {
+    if (pointFile.files[0]) applyPointImage([pointFile.files[0]]);
+  });
+  document.getElementById('point-compose').addEventListener('click', () => {
+    if (!pointReference.files[0] || !pointSearch.files[0]) {
+      pointMessage.textContent = '見本と探す画像を1枚ずつ選んでください。';
+      return;
+    }
+    applyPointImage([pointReference.files[0], pointSearch.files[0]]);
+  });
   function syncEditorToModel() {
     readEditorFieldsIntoModel();
     renderQList();
@@ -317,6 +670,7 @@
   function syncEditorToModelNoPush() {
     readEditorFieldsIntoModel();
     if (selectedIdx >= 0) updateListRowPreview(selectedIdx);
+    updateControls();
   }
   editText.addEventListener('input', () => {
     if (selectedIdx < 0) return;
@@ -405,6 +759,8 @@
         refreshSets();
       } else {
         readEditorFieldsIntoModel();
+        const error = draftError(questions);
+        if (error) { feedback.textContent = error; return; }
         QuizSetsStore.save(name, questions);
       }
       closeModal('name-dialog');
@@ -428,9 +784,15 @@
       return;
     }
     readEditorFieldsIntoModel();
+    const reason = draftError(questions);
+    if (reason) {
+      status.textContent = reason;
+      if (typeof callback === 'function') callback(false);
+      return;
+    }
     hostEmit('host:setQuestions', { questions }, (res) => {
       if (!res || !res.ok) {
-        status.textContent = '問題を部屋に反映できませんでした。接続を確認してください。';
+        status.textContent = res?.message || '問題を部屋に反映できませんでした。接続を確認してください。';
         if (typeof callback === 'function') callback(false);
         return;
       }
@@ -701,20 +1063,43 @@
   function startIndex() {
     if (selectedIdx >= 0 && questions[selectedIdx]) return selectedIdx;
     if (hostCurrentIndex >= 0 && questions[hostCurrentIndex]) return hostCurrentIndex;
-    return questions.findIndex(q => q.text.trim());
+    return questions.findIndex(q => !questionError(q));
   }
   function canStart() {
     return hostReady && lastState && !titleActive && !lastState.revealing && !lastState.answeringId && !lastState.results;
+  }
+  function showLiveFormat(state) {
+    const f = state.questionActive && state.answerFormat;
+    const panel = document.getElementById('live-format');
+    panel.hidden = !f || f.type === 'oral';
+    if (panel.hidden) {
+      setImage(document.getElementById('live-image'), '', '');
+      return;
+    }
+    document.getElementById('live-format-label').textContent = formats.labels[f.type] + '　参加者の端末で回答・自動判定';
+    const choices = document.getElementById('live-options');
+    choices.hidden = f.type !== 'choice';
+    if (!choices.hidden && (choices.children.length !== f.options.length ||
+        f.options.some((value, i) => choices.children[i].textContent !== value))) {
+      choices.replaceChildren(...f.options.map(value => {
+        const li = document.createElement('li');
+        li.textContent = value;
+        return li;
+      }));
+    }
+    document.getElementById('live-point').hidden = f.type !== 'point';
+    setImage(document.getElementById('live-image'), f.type === 'point' ? f.image : '', f.alt);
   }
   function updateControls() {
     const state = lastState || {};
     const ready = hostReady && !!lastState && !state.results;
     const idx = startIndex();
     const start = document.getElementById('btn-start');
-    start.disabled = !canStart() || idx < 0 || !questions[idx].text.trim();
+    start.disabled = !canStart() || idx < 0 || !!questionError(questions[idx]);
     start.textContent = idx < 0 ? '出題する' : '第' + ((state.qNumber || 0) + 1) + '問を出す';
-    document.getElementById('btn-correct').disabled = !ready || !state.answeringId;
-    document.getElementById('btn-wrong').disabled = !ready || !state.answeringId;
+    const automatic = state.answerFormat && state.answerFormat.type !== 'oral';
+    document.getElementById('btn-correct').disabled = !ready || !state.answeringId || automatic;
+    document.getElementById('btn-wrong').disabled = !ready || !state.answeringId || automatic;
     const paused = state.questionStartedAt && !state.revealing && !state.questionSettled && state.revealIndex < state.questionLength;
     document.getElementById('btn-resume').disabled = !ready || !paused;
     document.getElementById('btn-next').disabled = !ready || !!state.answeringId || !(state.nextQuestionIndex >= 0);
@@ -728,13 +1113,23 @@
     prompt.hidden = !!(state.questionActive || titleActive);
     prompt.textContent = idx >= 0 && questions[idx].text.trim() ? '出題予定　' + questions[idx].text : questions.length ? '問題文を入力してください。' : 'まだ問題がありません。';
     const key = currentAnswer || questions[idx];
-    document.getElementById('answer-key').hidden = !key || !key.answer;
-    document.getElementById('answer-key-value').textContent = key ? key.answer : '';
+    const solution = formats.solution(key);
+    const keyPanel = document.getElementById('answer-key');
+    keyPanel.hidden = !solution.answer && !solution.point;
+    document.getElementById('answer-key-value').textContent = solution.answer;
+    document.getElementById('key-point').hidden = !solution.point;
+    setImage(document.getElementById('key-image'), solution.point ? key.format.image : '', key?.format?.alt);
+    if (solution.point) renderMarkers(document.getElementById('key-markers'), targetsOf(key.format));
+    const readiness = document.getElementById('edit-readiness');
+    const error = questions[selectedIdx] ? questionError(questions[selectedIdx]) : '';
+    readiness.hidden = !error;
+    if (readiness.textContent !== error) readiness.textContent = error;
+    showLiveFormat(state);
     document.getElementById('prepare-first').hidden = prompt.hidden || !!questions.length;
   }
   document.getElementById('btn-start').addEventListener('click', () => {
     const index = startIndex();
-    if (!canStart() || index < 0) return;
+    if (!canStart() || index < 0 || questionError(questions[index])) return;
     unlockSound();
     readEditorFieldsIntoModel();
     pushQuestions(ok => { if (ok) hostStartQuestionAt(index); });
@@ -750,7 +1145,7 @@
   });
   for (const verdict of ['correct', 'wrong']) {
     document.getElementById('btn-' + verdict).addEventListener('click', event => {
-      if (event.detail > 1 || !lastState?.answeringId) return;
+      if (event.detail > 1 || !lastState?.answeringId || lastState.answerFormat?.type && lastState.answerFormat.type !== 'oral') return;
       unlockSound();
       const { answeringId, answerDeadline } = lastState;
       hostEmit('host:' + verdict, { answeringId, answerDeadline });
@@ -873,6 +1268,8 @@
       alert('部屋がまだありません。ページを再読み込みするか、しばらく待ってから出題してください。');
       return;
     }
+    const error = questionError(questions[index]);
+    if (error) { status.textContent = error; return; }
     hostItemsState.enabled = !!(itemsEnabledEl && itemsEnabledEl.checked);
     const cfg = getHostItemsConfigPayload();
     hostEmit('host:setSpeed', { ms: sliderToMs(speedSlider.value) });
@@ -882,7 +1279,7 @@
       enabledIds: cfg.enabledIds
     }, (res) => {
       if (res && !res.ok) {
-        alert('出題できませんでした。問題リストを確認してください。');
+        alert(res.message || '出題できませんでした。問題リストを確認してください。');
       } else if (res && res.ok) {
         stage.setAttribute('tabindex', '-1');
         stage.focus({ preventScroll: true });

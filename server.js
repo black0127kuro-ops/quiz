@@ -19,7 +19,7 @@ const express = require('express');
 const { Server } = require('socket.io');
 const ITEM_CATALOG = require('./public/items-catalog.js');
 const ITEM_BY_ID = Object.fromEntries(ITEM_CATALOG.map(it => [it.id, it]));
-const DEFAULT_ENABLED_ITEMS = ['delay5', 'steal_stealth', 'flip', 'flash', 'bonusQ'];
+const DEFAULT_ENABLED_ITEMS = ITEM_CATALOG.map(item => item.id);
 
 const ROOT = process.pkg ? path.dirname(process.execPath) : __dirname;
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -218,7 +218,7 @@ function makeRoom(hostSocketId) {
     itemsConfigLocked: false,
     enabledItems: new Set(DEFAULT_ENABLED_ITEMS),
     itemQueue: [], // { userId, itemId } 次の問題で発動
-    itemExclusiveHolds: new Map(), // exclusiveGroup -> { userId, nickname, itemName, itemId }
+    itemExclusiveHolds: new Map(), // exclusiveGroup -> { userId }
     questionItemEffects: new Map(), // socketId -> { delayMs, flip, flash, slow2x }
     playerBenefits: new Map(), // socketId -> { bonusQ, lucky3, ... }
     itemFeed: []
@@ -227,45 +227,28 @@ function makeRoom(hostSocketId) {
   return room;
 }
 
-function ensureItemPool(room) {
-  if (!room.enabledItems || room.enabledItems.size === 0) {
-    room.enabledItems = new Set(DEFAULT_ENABLED_ITEMS);
-  }
-}
-
-function parseItemsEnabled(v) {
-  return v === true || v === 'true' || v === 1;
-}
-
-/** 出題開始時：チェック状態をそのまま反映（種類が空ならデフォルトプール） */
-function applyHostItemsConfigForStart(room, { itemsEnabled, enabledIds } = {}) {
-  if (room.itemsConfigLocked) return;
-  if (itemsEnabled === true || itemsEnabled === 'true') {
-    room.itemsEnabled = true;
-  } else if (itemsEnabled !== undefined) {
-    room.itemsEnabled = parseItemsEnabled(itemsEnabled);
-  }
+function updateItemsConfig(room, enabled, enabledIds) {
+  if (room.itemsConfigLocked || room.qNumber > 0) return false;
+  if (enabled !== undefined) room.itemsEnabled = enabled === true || enabled === 'true' || enabled === 1;
   if (Array.isArray(enabledIds)) {
-    const ids = enabledIds.filter(id => ITEM_BY_ID[id]);
-    if (ids.length) room.enabledItems = new Set(ids);
+    room.enabledItems = new Set(enabledIds.filter(id => Object.hasOwn(ITEM_BY_ID, id)));
   }
-  if (room.itemsEnabled) {
-    ensureItemPool(room);
-    if (!room.enabledItems || room.enabledItems.size === 0) {
-      room.enabledItems = new Set(ITEM_CATALOG.map(it => it.id));
+  for (const { userId, itemId } of room.itemQueue) {
+    if (room.itemsEnabled && room.enabledItems.has(itemId)) continue;
+    refundQueuedItem(room, userId, itemId);
+    pushItemFeedPrivate(room, userId, '司会が設定を変更したため、予約したアイテムを手持ちに戻しました。');
+  }
+  if (!room.itemsEnabled || !room.enabledItems.has('shield')) {
+    for (const [playerId, player] of room.players) {
+      if (!player.shieldStacks) continue;
+      player.heldItems.shield = (player.heldItems.shield || 0) + player.shieldStacks;
+      const used = (player.itemUses.shield || 0) - player.shieldStacks;
+      if (used > 0) player.itemUses.shield = used;
+      else delete player.itemUses.shield;
+      player.shieldStacks = 0;
+      pushItemFeedPrivate(room, playerId, '司会が設定を変更したため、張っていたシールドを手持ちに戻しました。');
     }
   }
-}
-
-/** 第1問開始前のみ（設定画面からの変更） */
-function applyHostItemsConfigIfUnlocked(room, { itemsEnabled, enabledIds } = {}) {
-  if (room.itemsConfigLocked || (room.qNumber || 0) >= 1) return false;
-  if (itemsEnabled !== undefined) room.itemsEnabled = parseItemsEnabled(itemsEnabled);
-  if (Array.isArray(enabledIds)) {
-    const ids = enabledIds.filter(id => ITEM_BY_ID[id]);
-    if (ids.length) room.enabledItems = new Set(ids);
-  }
-  ensureItemPool(room);
   return true;
 }
 
@@ -278,125 +261,106 @@ function ensurePlayerItems(room, socketId) {
   const p = room.players.get(socketId);
   if (!p) return null;
   if (!p.heldItems) p.heldItems = {}; // itemId -> 所持数（ランダム配布）
+  if (!p.itemUses) p.itemUses = {};
   if (p.queuedItemId === undefined) p.queuedItemId = null;
   if (p.shieldStacks === undefined) p.shieldStacks = 0;
   return p;
 }
 
-function getSortedPlayers(room) {
-  return Array.from(room.players.entries())
-    .sort((a, b) => (b[1].score || 0) - (a[1].score || 0));
-}
-
-function getRankedPlayerIds(room) {
-  return getSortedPlayers(room).map(([id]) => id);
-}
-
-function getPlayerRankIndex(room, socketId) {
-  return getSortedPlayers(room).findIndex(([id]) => id === socketId);
+// A tied group shares its competition rank (1, 2, 2, 4).
+function getRankGroups(room) {
+  const standings = [...room.players.entries()].sort((a, b) => b[1].score - a[1].score);
+  const groups = [];
+  standings.forEach(([id, player], index) => {
+    const last = groups[groups.length - 1];
+    if (last && last.score === player.score) last.ids.push(id);
+    else groups.push({ rank: index + 1, score: player.score, ids: [id] });
+  });
+  return groups;
 }
 
 const SWAP_LEADER_MAX_GAP = 5;
 
-/** 使用時点で条件を満たすか（次の問題開始時にも再チェック） */
-function validateItemUse(room, socketId, itemId) {
-  const sorted = getSortedPlayers(room);
-  const rank = getPlayerRankIndex(room, socketId);
-  const p = room.players.get(socketId);
-  if (!p) return { ok: false, error: 'not_player' };
-
+function validateItemUse(room, playerId, itemId) {
+  const groups = getRankGroups(room);
+  const index = groups.findIndex(group => group.ids.includes(playerId));
+  if (index < 0) return { ok: false, error: 'not_player' };
+  const leader = groups[0];
   switch (itemId) {
+    case 'steal_stealth':
+    case 'steal_loud':
     case 'swap_leader': {
-      if (rank === 0) return { ok: false, error: 'already_first' };
-      if (rank < 0) return { ok: false, error: 'not_player' };
-      const leaderScore = sorted[0][1].score || 0;
-      const gap = leaderScore - (p.score || 0);
-      if (gap > SWAP_LEADER_MAX_GAP) return { ok: false, error: 'gap_too_large' };
-      return { ok: true };
+      if (index === 0) return { ok: false, error: 'already_first' };
+      if (leader.ids.length > 1) return { ok: false, error: 'ambiguous_rank' };
+      if (itemId === 'swap_leader') {
+        if (leader.score - groups[index].score > SWAP_LEADER_MAX_GAP) return { ok: false, error: 'gap_too_large' };
+      } else if (leader.score < 1) {
+        return { ok: false, error: 'leader_no_points' };
+      }
+      return { ok: true, target: room.players.get(leader.ids[0]) };
     }
     case 'snipe': {
-      if (rank <= 0) return { ok: false, error: 'already_first' };
-      const target = sorted[rank - 1][1];
-      if ((target.score || 0) < 2) return { ok: false, error: 'target_too_poor' };
-      return { ok: true };
+      if (index === 0) return { ok: false, error: 'already_first' };
+      const above = groups[index - 1];
+      if (above.ids.length > 1) return { ok: false, error: 'ambiguous_rank' };
+      if (above.score < 2) return { ok: false, error: 'target_too_poor' };
+      return { ok: true, target: room.players.get(above.ids[0]) };
     }
     case 'tax_leader': {
-      if (sorted.length < 2) return { ok: false, error: 'need_more_players' };
-      if ((sorted[0][1].score || 0) < 1) return { ok: false, error: 'leader_no_points' };
-      return { ok: true };
+      if (room.players.size < 2) return { ok: false, error: 'need_more_players' };
+      if (leader.ids.length !== 1) return { ok: false, error: 'ambiguous_rank' };
+      if (leader.score < 1) return { ok: false, error: 'leader_no_points' };
+      const seats = Math.min(2, leader.score, room.players.size - 1);
+      const recipients = [];
+      for (const group of groups.slice(1)) {
+        if (recipients.length + group.ids.length > seats) return { ok: false, error: 'ambiguous_rank' };
+        recipients.push(...group.ids.map(id => room.players.get(id)));
+        if (recipients.length === seats) break;
+      }
+      return { ok: true, target: room.players.get(leader.ids[0]), recipients };
     }
-    case 'underdog2x': {
-      if (rank < 0) return { ok: false, error: 'not_player' };
-      if (rank < 3) return { ok: false, error: 'rank_too_high' };
-      return { ok: true };
-    }
-    default:
-      return { ok: true };
+    case 'underdog2x':
+      if (groups[index].rank < 4) return { ok: false, error: 'rank_too_high' };
+      break;
   }
+  return { ok: true };
 }
 
-function executeSwapLeader(room, userId) {
-  const sorted = getSortedPlayers(room);
-  const rank = sorted.findIndex(([id]) => id === userId);
-  const user = room.players.get(userId);
-  if (!user || rank <= 0) return;
-  const [leaderId, leader] = sorted[0];
-  const gap = (leader.score || 0) - (user.score || 0);
-  if (gap > SWAP_LEADER_MAX_GAP) {
-    pushItemFeedPrivate(room, userId, '得点差が広がったため「逆転のカード」は発動しませんでした');
+function applyRankTransfer(room, playerId, itemId) {
+  const actor = room.players.get(playerId);
+  if (!actor) return;
+  const outcome = validateItemUse(room, playerId, itemId);
+  if (!outcome.ok) {
+    const reasons = {
+      already_first: 'あなたが1位になりました',
+      ambiguous_rank: '対象の順位で同点のため、相手を特定できません',
+      gap_too_large: '1位との差が5点を超えました',
+      target_too_poor: 'すぐ上の順位の得点が2点未満です',
+      leader_no_points: '1位の得点が1点未満です',
+      need_more_players: '参加者が2人未満です'
+    };
+    refundQueuedItem(room, playerId, itemId);
+    pushItemFeedPrivate(room, playerId, reasons[outcome.error] + '。「' + ITEM_BY_ID[itemId].name + '」を手持ちに戻しました。');
     return;
   }
-  const ls = leader.score || 0;
-  const us = user.score || 0;
-  leader.score = us;
-  user.score = ls;
-  pushItemFeed(room, `${user.nickname}さんが「逆転のカード」で1位の${leader.nickname}さんと点数を入れ替え！（${us}点⇔${ls}点）`);
-  broadcastState(room);
-}
 
-function executeSnipe(room, userId) {
-  const sorted = getSortedPlayers(room);
-  const rank = sorted.findIndex(([id]) => id === userId);
-  const thief = room.players.get(userId);
-  if (!thief || rank <= 0) return;
-  const [, target] = sorted[rank - 1];
-  if (!target || (target.score || 0) < 2) {
-    pushItemFeedPrivate(room, userId, '直上の参加者の点数が足りず「スナイプ2点」は発動しませんでした');
-    return;
+  const { target, recipients } = outcome;
+  if (itemId === 'tax_leader') {
+    target.score -= recipients.length;
+    for (const recipient of recipients) recipient.score++;
+    const names = recipients.map(p => p.nickname + 'さん').join('・');
+    pushItemFeed(room, target.nickname + 'さんから' + recipients.length + '点を徴収し、' + names + 'に各1点を配りました。');
+  } else if (itemId === 'swap_leader') {
+    [actor.score, target.score] = [target.score, actor.score];
+    pushItemFeed(room, actor.nickname + 'さんが「逆転のカード」で' + target.nickname + 'さんと得点を入れ替えました。');
+  } else {
+    const amount = itemId === 'snipe' ? 2 : 1;
+    target.score -= amount;
+    actor.score += amount;
+    if (itemId !== 'steal_stealth') {
+      pushItemFeed(room, actor.nickname + 'さんが' + target.nickname + 'さんから' + amount + '点を奪いました。');
+    }
   }
-  target.score = (target.score || 0) - 2;
-  thief.score = (thief.score || 0) + 2;
-  const targetNick = sorted[rank - 1][1].nickname || '?';
-  pushItemFeed(room, `${thief.nickname}さんが${targetNick}さんから2点をスナイプ！`);
-  broadcastState(room);
-}
-
-function executeTaxLeader(room, actorId) {
-  const sorted = getSortedPlayers(room);
-  if (sorted.length < 2) return;
-  const [, leader] = sorted[0];
-  const take = Math.min(2, leader.score || 0);
-  if (take <= 0) return;
-  leader.score = (leader.score || 0) - take;
-  let distributed = 0;
-  const names = [];
-  if (sorted[1] && take > distributed) {
-    sorted[1][1].score = (sorted[1][1].score || 0) + 1;
-    names.push(sorted[1][1].nickname || '2位');
-    distributed++;
-  }
-  if (sorted[2] && take > distributed) {
-    sorted[2][1].score = (sorted[2][1].score || 0) + 1;
-    names.push(sorted[2][1].nickname || '3位');
-    distributed++;
-  }
-  const actor = room.players.get(actorId);
-  const actorNick = actor ? actor.nickname : '?';
-  pushItemFeed(
-    room,
-    `${actorNick}さんの「トップ課税」！1位${leader.nickname}さんから${take}点→${names.join('・')}へ`
-  );
-  broadcastState(room);
 }
 
 function playerHasHeldItems(p) {
@@ -405,46 +369,38 @@ function playerHasHeldItems(p) {
 }
 
 function pickGrantCandidates(room, mode) {
-  let candidates = Array.from(room.players.keys());
-  if (!candidates.length) return [];
-  if (mode === 'exclude_top3' && candidates.length > 3) {
-    const top3 = new Set(getRankedPlayerIds(room).slice(0, 3));
-    const filtered = candidates.filter(id => !top3.has(id));
-    if (filtered.length) candidates = filtered;
-  }
-  return candidates;
+  return getRankGroups(room)
+    .filter(group => mode !== 'exclude_top3' || group.rank >= 4)
+    .flatMap(group => group.ids)
+    .filter(id => !!room.players.get(id).socketId);
 }
 
-function pickRandomEnabledItemId(room) {
-  ensureItemPool(room);
-  const pool = Array.from(room.enabledItems).filter(id => ITEM_BY_ID[id]);
-  if (!pool.length) return null;
-  return pool[Math.floor(Math.random() * pool.length)];
+function itemWindowOpen(room) {
+  return Boolean(room.hostId && !room.results && (!room.activeQuestion || room.questionSettled));
 }
 
-/** itemId が random / 空なら有効プールからランダム。指定なら検証して返す */
-function resolveGrantItemId(room, itemId) {
-  const id = String(itemId || '').trim();
-  if (id === 'random' || id === '') return pickRandomEnabledItemId(room);
-  if (!ITEM_BY_ID[id] || !room.enabledItems.has(id)) return null;
-  return id;
+function itemUseLimit(def) {
+  return def.once ? 1 : def.maxUses;
+}
+
+function canReceiveItem(player, itemId) {
+  const held = player.heldItems[itemId] || 0;
+  const used = player.itemUses[itemId] || 0;
+  return held + used < itemUseLimit(ITEM_BY_ID[itemId]);
 }
 
 /** 主催者が指定したアイテムを1人に配布 */
 function grantItemToPlayer(room, socketId, itemId) {
-  if (!room.itemsEnabled) return { ok: false, error: 'items_off' };
-  ensureItemPool(room);
-  if (!ITEM_BY_ID[itemId] || !room.enabledItems.has(itemId)) {
-    return { ok: false, error: 'item_not_allowed' };
-  }
   const p = ensurePlayerItems(room, socketId);
   const def = ITEM_BY_ID[itemId];
-  if (!p || !def) return { ok: false, error: 'no_player' };
+  if (!p || !p.socketId) return { ok: false, error: 'no_player' };
+  if (!canReceiveItem(p, itemId)) return { ok: false, error: 'use_limit' };
   p.heldItems[itemId] = (p.heldItems[itemId] || 0) + 1;
-  pushItemFeed(room, `${p.nickname}さんに「${def.name}」を配布しました！`);
-  emitItemInventory(room, socketId);
+  const recipient = itemId === 'steal_stealth' ? socketId : null;
+  pushItemFeed(room, `${p.nickname}さんに「${def.name}」を配布しました！`, recipient);
   io.to(socketId).emit('itemGranted', { itemId, itemName: def.name, nickname: p.nickname });
-  syncAllItemInventories(room);
+  emitItemInventory(room, socketId);
+  emitHostItemState(room);
   return { ok: true, socketId, itemId, nickname: p.nickname };
 }
 
@@ -452,6 +408,19 @@ function consumeHeldItem(p, itemId) {
   const n = (p.heldItems[itemId] || 0) - 1;
   if (n <= 0) delete p.heldItems[itemId];
   else p.heldItems[itemId] = n;
+  p.itemUses[itemId] = (p.itemUses[itemId] || 0) + 1;
+}
+
+function refundQueuedItem(room, playerId, itemId) {
+  const p = room.players.get(playerId);
+  if (!p || p.queuedItemId !== itemId) return;
+  p.heldItems[itemId] = (p.heldItems[itemId] || 0) + 1;
+  if (p.itemUses[itemId] > 1) p.itemUses[itemId] -= 1;
+  else delete p.itemUses[itemId];
+  p.queuedItemId = null;
+  room.itemQueue = room.itemQueue.filter(entry => entry.userId !== playerId);
+  const group = ITEM_BY_ID[itemId].exclusiveGroup;
+  if (room.itemExclusiveHolds.get(group)?.userId === playerId) room.itemExclusiveHolds.delete(group);
 }
 
 /** 他者への妨害系。シールドがあれば消費してブロック（次の問題でなくてもスタック保持） */
@@ -485,29 +454,42 @@ function resetRoomItems(room) {
   room.itemFeed = [];
   for (const p of room.players.values()) {
     p.heldItems = {};
+    p.itemUses = {};
+    p.privateItemFeed = [];
     p.queuedItemId = null;
     p.shieldStacks = 0;
   }
 }
 
-function pushItemFeed(room, text) {
-  const msg = { id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, text, at: Date.now(), scope: 'public' };
+function pushItemFeed(room, text, recipientId = null) {
+  const msg = { id: crypto.randomUUID(), text, at: Date.now(), scope: recipientId ? 'private' : 'public' };
+  if (recipientId) msg.recipientId = recipientId;
   room.itemFeed.push(msg);
   if (room.itemFeed.length > 40) room.itemFeed.shift();
-  io.to(room.code).emit('itemFeed', msg);
+  const target = recipientId ? io.to(recipientId).to(room.hostId) : io.to(room.code);
+  target.emit('itemFeed', msg);
 }
 
 function pushItemFeedPrivate(room, socketId, text) {
-  io.to(socketId).emit('itemFeed', { id: `${Date.now()}_p`, text, at: Date.now(), scope: 'private' });
+  const p = room.players.get(socketId);
+  if (!p) return;
+  const msg = { id: crypto.randomUUID(), text, at: Date.now(), scope: 'private' };
+  if (!p.privateItemFeed) p.privateItemFeed = [];
+  p.privateItemFeed.push(msg);
+  if (p.privateItemFeed.length > 20) p.privateItemFeed.shift();
+  io.to(socketId).emit('itemFeed', msg);
 }
 
 function canUseItem(room, socketId, itemId) {
   if (!room.itemsEnabled) return { ok: false, error: 'items_off' };
+  if (typeof itemId !== 'string' || !Object.hasOwn(ITEM_BY_ID, itemId)) return { ok: false, error: 'unknown_item' };
   const def = ITEM_BY_ID[itemId];
-  if (!def) return { ok: false, error: 'unknown_item' };
   const p = ensurePlayerItems(room, socketId);
   if (!p) return { ok: false, error: 'not_player' };
-  if (room.revealing || room.answeringId) return { ok: false, error: 'busy' };
+  if (!itemWindowOpen(room)) return { ok: false, error: 'busy' };
+  if (!room.enabledItems.has(itemId)) return { ok: false, error: 'item_disabled' };
+  if (!def.instant && p.queuedItemId) return { ok: false, error: 'queued_item_exists' };
+  if ((p.itemUses[itemId] || 0) >= itemUseLimit(def)) return { ok: false, error: 'use_limit' };
   if ((p.heldItems[itemId] || 0) < 1) return { ok: false, error: 'no_item' };
   return { ok: true, def, p };
 }
@@ -523,34 +505,17 @@ function checkExclusiveHold(room, socketId, def) {
   return { ok: true };
 }
 
-function setExclusiveHold(room, socketId, def, p) {
+function setExclusiveHold(room, socketId, def) {
   if (!def.exclusiveGroup) return;
   if (!room.itemExclusiveHolds) room.itemExclusiveHolds = new Map();
-  room.itemExclusiveHolds.set(def.exclusiveGroup, {
-    userId: socketId,
-    nickname: p.nickname || '?',
-    itemName: def.name,
-    itemId: def.id
-  });
+  room.itemExclusiveHolds.set(def.exclusiveGroup, { userId: socketId });
 }
 
 function executeSteals(room) {
-  for (const [userId, ben] of room.playerBenefits.entries()) {
-    if (!ben.steal) continue;
-    const thief = room.players.get(userId);
-    if (!thief) continue;
-    const ranked = Array.from(room.players.entries())
-      .sort((a, b) => (b[1].score || 0) - (a[1].score || 0));
-    if (!ranked.length) continue;
-    const [leaderId, leader] = ranked[0];
-    if (leaderId === userId) continue;
-    if ((leader.score || 0) < 1) continue;
-    leader.score = (leader.score || 0) - 1;
-    thief.score = (thief.score || 0) + 1;
-    if (ben.steal === 'loud') {
-      pushItemFeed(room, `${thief.nickname}さんが1位から1点を奪いました！`);
-    }
-    delete ben.steal;
+  for (const [playerId, benefit] of room.playerBenefits) {
+    if (!benefit.steal) continue;
+    applyRankTransfer(room, playerId, benefit.steal);
+    delete benefit.steal;
   }
 }
 
@@ -571,10 +536,8 @@ function applyItemQueueForQuestion(room) {
         });
         break;
       case 'steal_stealth':
-        room.playerBenefits.set(userId, { ...(room.playerBenefits.get(userId) || {}), steal: 'stealth' });
-        break;
       case 'steal_loud':
-        room.playerBenefits.set(userId, { ...(room.playerBenefits.get(userId) || {}), steal: 'loud' });
+        room.playerBenefits.set(userId, { ...(room.playerBenefits.get(userId) || {}), steal: itemId });
         break;
       case 'flip':
         applyHarmToOthers(room, userId, nick, 'さかさまビジョン', cur => {
@@ -611,31 +574,25 @@ function applyItemQueueForQuestion(room) {
         room.playerBenefits.set(userId, { ...(room.playerBenefits.get(userId) || {}), jackpot: true });
         break;
       case 'swap_leader':
-        executeSwapLeader(room, userId);
-        break;
       case 'snipe':
-        executeSnipe(room, userId);
-        break;
       case 'tax_leader':
-        executeTaxLeader(room, userId);
+        applyRankTransfer(room, userId, itemId);
         break;
-      case 'underdog2x': {
-        const rank = getPlayerRankIndex(room, userId);
-        if (rank >= 3) {
-          room.playerBenefits.set(userId, { ...(room.playerBenefits.get(userId) || {}), underdog2x: true });
-        } else {
-          pushItemFeedPrivate(room, userId, '4位以下ではなかったため「下克上ダブル」は発動しませんでした');
-        }
+      case 'underdog2x':
+        // Eligibility was confirmed when the player reserved this item.
+        room.playerBenefits.set(userId, { ...(room.playerBenefits.get(userId) || {}), underdog2x: true });
         break;
-      }
       default:
         break;
     }
-    user.queuedItemId = null;
+  }
+  executeSteals(room);
+  for (const { userId } of room.itemQueue) {
+    const p = room.players.get(userId);
+    if (p) p.queuedItemId = null;
   }
   room.itemQueue = [];
   room.itemExclusiveHolds = new Map();
-  executeSteals(room);
 }
 
 function emitItemInventory(room, socketId) {
@@ -647,6 +604,7 @@ function emitItemInventory(room, socketId) {
     configLocked: room.itemsConfigLocked === true,
     enabledIds: Array.from(room.enabledItems || DEFAULT_ENABLED_ITEMS),
     held: { ...(p.heldItems || {}) },
+    uses: { ...p.itemUses },
     queued: p.queuedItemId,
     shieldStacks: p.shieldStacks || 0
   });
@@ -654,6 +612,10 @@ function emitItemInventory(room, socketId) {
 
 function syncAllItemInventories(room) {
   for (const id of room.players.keys()) emitItemInventory(room, id);
+  emitHostItemState(room);
+}
+
+function emitHostItemState(room) {
   if (room.hostId) {
     io.to(room.hostId).emit('itemHostState', {
       enabled: room.itemsEnabled,
@@ -673,6 +635,7 @@ function publicState(room, forHost = false) {
   return {
     code: room.code,
     hostConnected: !!room.hostId,
+    itemWindowOpen: itemWindowOpen(room),
     buzzOpen: isBuzzOpen(room),
     questionSettled: room.questionSettled,
     results: room.results,
@@ -724,12 +687,7 @@ function broadcastState(room) {
   if (room.hostId) {
     io.to(room.hostId).emit('state', publicState(room, true));
     io.to(room.hostId).emit('host:state', hostExtraState(room));
-    io.to(room.hostId).emit('itemHostState', {
-      enabled: room.itemsEnabled === true,
-      configLocked: room.itemsConfigLocked === true,
-      enabledIds: Array.from(room.enabledItems || DEFAULT_ENABLED_ITEMS),
-      feed: (room.itemFeed || []).slice(-20)
-    });
+      emitHostItemState(room);
   }
 }
 
@@ -871,7 +829,6 @@ function startQuestionWithTitle(room) {
   room.questionStartedAt = null;
   room.qNumber = (room.qNumber || 0) + 1;
   lockItemsConfig(room);
-  if (room.itemsEnabled) syncAllItemInventories(room);
   // 出題済みフラグ
   if (room.currentIndex >= 0 && room.questions[room.currentIndex]) {
     room.askedQuestionIndices.add(room.currentIndex);
@@ -879,6 +836,7 @@ function startQuestionWithTitle(room) {
     if (qid) room.askedQuestionIds.add(qid);
   }
   applyItemQueueForQuestion(room);
+  syncAllItemInventories(room);
   const qStartBase = {
     length: room.question.length,
     speed: room.revealSpeed,
@@ -1237,7 +1195,10 @@ io.on('connection', (socket) => {
     ack({ ok: true, code: room.code, nickname: p.nickname, playerId: id, playerToken: p.token, itemEffects });
     broadcastState(room);
     emitItemInventory(room,id);
-    if (room.itemFeed.length) socket.emit('itemFeedHistory',room.itemFeed.slice(-20));
+    const history = room.itemFeed.filter(msg => !msg.recipientId || msg.recipientId === id);
+    history.push(...(p.privateItemFeed || []));
+    history.sort((a, b) => a.at - b.at);
+    socket.emit('itemFeedHistory', history.slice(-20));
   });
 
   socket.on('leaveRoom', (_payload, ack) => {
@@ -1317,12 +1278,12 @@ io.on('connection', (socket) => {
       if (typeof ack === 'function') ack({ ok: false, error: 'not_host' });
       return;
     }
-    applyHostItemsConfigForStart(room, { itemsEnabled, enabledIds });
     const i = Number(index);
     if (!Number.isInteger(i) || i < 0 || i >= room.questions.length) {
       return ack && ack({ ok: false, error: 'out_of_range' });
     }
     const q = room.questions[i];
+    updateItemsConfig(room, itemsEnabled, enabledIds);
     room.currentIndex = i;
     room.question = q.text || '';
     room.revealIndex = 0;
@@ -1351,8 +1312,8 @@ io.on('connection', (socket) => {
   socket.on('host:startQuestion', ({ code, itemsEnabled, enabledIds } = {}) => {
     const room = resolveHostRoom(socket, code);
     if (!room) return;
-    applyHostItemsConfigForStart(room, { itemsEnabled, enabledIds });
     if (!room.question) return;
+    updateItemsConfig(room, itemsEnabled, enabledIds);
     resetBuzzesAndAnswer(room);
     clearAutoAdvance(room);
     room.revealIndex = 0;
@@ -1419,37 +1380,34 @@ io.on('connection', (socket) => {
     handleCorrect(room);
   });
 
-  socket.on('host:grantItem', ({ code, mode, itemId, targetSocketId } = {}, ack) => {
+  socket.on('host:grantItem', ({ code, mode = 'random', itemId, targetSocketId } = {}, ack) => {
     const room = resolveHostRoom(socket, code);
-    if (!room) return ack && ack({ ok: false, error: 'not_host' });
-    if (!room.itemsEnabled) return ack && ack({ ok: false, error: 'items_off' });
-    ensureItemPool(room);
+    if (!room) return ack({ ok: false, error: 'not_host' });
+    if (!room.itemsEnabled) return ack({ ok: false, error: 'items_off' });
+    if (!itemWindowOpen(room)) return ack({ ok: false, error: 'busy' });
+    if (!['target', 'random', 'exclude_top3'].includes(mode)) return ack({ ok: false, error: 'bad_mode' });
+    const randomItem = itemId == null || itemId === '' || itemId === 'random';
+    if (!randomItem && !room.enabledItems.has(itemId)) return ack({ ok: false, error: 'bad_item' });
 
-    const modeNorm = String(mode || 'random');
-    const wantRandomItem = String(itemId || '').trim() === 'random' || String(itemId || '').trim() === '';
-    if (modeNorm === 'target' && wantRandomItem) {
-      return ack && ack({ ok: false, error: 'bad_item' });
+    if (mode === 'target') {
+      if (randomItem) return ack({ ok: false, error: 'bad_item' });
+      return ack(grantItemToPlayer(room, targetSocketId, itemId));
     }
 
-    const resolvedItemId = modeNorm === 'target'
-      ? (ITEM_BY_ID[itemId] && room.enabledItems.has(itemId) ? itemId : null)
-      : resolveGrantItemId(room, itemId);
-    if (!resolvedItemId) {
-      return ack && ack({ ok: false, error: wantRandomItem ? 'no_item_pool' : 'bad_item' });
+    const itemIds = randomItem ? Array.from(room.enabledItems) : [itemId];
+    if (!itemIds.length) return ack({ ok: false, error: 'no_item_pool' });
+    const candidates = pickGrantCandidates(room, mode);
+    if (!candidates.length) return ack({ ok: false, error: 'no_eligible_players' });
+    const pairs = [];
+    for (const playerId of candidates) {
+      const p = room.players.get(playerId);
+      for (const id of itemIds) {
+        if (canReceiveItem(p, id)) pairs.push({ playerId, itemId: id });
+      }
     }
-
-    if (modeNorm === 'target') {
-      const tid = String(targetSocketId || '');
-      if (!room.players.has(tid)) return ack && ack({ ok: false, error: 'no_player' });
-      const result = grantItemToPlayer(room, tid, resolvedItemId);
-      return ack && ack(result);
-    }
-
-    const candidates = pickGrantCandidates(room, modeNorm === 'exclude_top3' ? 'exclude_top3' : 'random');
-    if (!candidates.length) return ack && ack({ ok: false, error: 'no_players' });
-    const pick = candidates[Math.floor(Math.random() * candidates.length)];
-    const result = grantItemToPlayer(room, pick, resolvedItemId);
-    return ack && ack(result);
+    if (!pairs.length) return ack({ ok: false, error: 'no_eligible_grant' });
+    const selected = pairs[crypto.randomInt(pairs.length)];
+    ack(grantItemToPlayer(room, selected.playerId, selected.itemId));
   });
   socket.on('host:wrong', ({ code } = {}) => {
     const room = resolveHostRoom(socket, code);
@@ -1511,23 +1469,10 @@ io.on('connection', (socket) => {
   socket.on('host:setItemsConfig', ({ code, enabled, enabledIds }, ack) => {
     const room = resolveHostRoom(socket, code);
     if (!room) return ack && ack({ ok: false, error: 'not_host' });
-    if (room.itemsConfigLocked || (room.qNumber || 0) >= 1) {
-      room.itemsConfigLocked = true;
+    if (!updateItemsConfig(room, enabled, enabledIds)) {
       syncAllItemInventories(room);
       if (typeof ack === 'function') ack({ ok: false, error: 'locked' });
       return;
-    }
-    if (enabled === true || enabled === 'true') room.itemsEnabled = true;
-    else if (enabled !== undefined) room.itemsEnabled = parseItemsEnabled(enabled);
-    if (Array.isArray(enabledIds)) {
-      const ids = enabledIds.filter(id => ITEM_BY_ID[id]);
-      if (ids.length) room.enabledItems = new Set(ids);
-    }
-    if (room.itemsEnabled) {
-      ensureItemPool(room);
-      if (!room.enabledItems || room.enabledItems.size === 0) {
-        room.enabledItems = new Set(ITEM_CATALOG.map(it => it.id));
-      }
     }
     if (typeof ack === 'function') ack({ ok: true });
     broadcastState(room);
@@ -1546,7 +1491,7 @@ io.on('connection', (socket) => {
     const { p, def } = check;
     const ex = checkExclusiveHold(room, playerId, def);
     if (!ex.ok) {
-      pushItemFeedPrivate(room, playerId, `「${ex.hold.itemName}」を${ex.hold.nickname}さんが先に使用したので使えません`);
+      pushItemFeedPrivate(room, playerId, '同じ種類の効果がすでに予約されています。アイテムは手持ちに残ります。');
       socket.emit('itemUseResult', { ok: false, error: 'blocked_exclusive' });
       return;
     }
@@ -1571,9 +1516,8 @@ io.on('connection', (socket) => {
       return;
     }
 
-    setExclusiveHold(room, playerId, def, p);
+    setExclusiveHold(room, playerId, def);
     p.queuedItemId = itemId;
-    room.itemQueue = room.itemQueue.filter(q => q.userId !== playerId);
     room.itemQueue.push({ userId: playerId, itemId });
     socket.emit('itemUseResult', { ok: true, itemId, message: `「${def.name}」をセット！次の問題で発動します` });
     emitItemInventory(room, playerId);

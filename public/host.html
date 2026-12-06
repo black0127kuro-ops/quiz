@@ -146,7 +146,8 @@
               </div>
             </div>
             <div id="host-item-grant-panel" class="item-grant-panel" style="display:none;">
-              <h4 class="grant-panel-title">アイテム配布（問題の合間）</h4>
+              <h4 class="grant-panel-title">アイテムの配布</h4>
+              <p id="grant-status" class="muted-note"></p>
               <div class="item-grant-row">
                 <label>アイテム
                   <select id="grant-item-select" class="grant-select"></select>
@@ -162,9 +163,11 @@
               </div>
               <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px;">
                 <button type="button" id="btn-grant-random" class="btn small secondary" title="配布先・アイテムともランダム（アイテム欄で種類指定可）">無作為に配る</button>
-                <button type="button" id="btn-grant-exclude" class="btn small secondary" title="上位3名以外へ。アイテムは欄の指定またはランダム">上位3名以外へ</button>
+                <button type="button" id="btn-grant-exclude" class="btn small secondary" title="上位3名以外へ。アイテムは欄の指定またはランダム">4位以下の人に配る</button>
                 <button type="button" id="btn-grant-target" class="btn small good">選んだ人に配る</button>
               </div>
+              <p id="grant-lower-hint" class="muted-note" hidden>現在、接続中の参加者に4位以下の人はいません。</p>
+              <p id="grant-message" role="status"></p>
             </div>
             <h3 class="section-h">配布履歴</h3>
             <div id="host-item-feed" class="item-feed-list">

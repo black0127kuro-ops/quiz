@@ -43,14 +43,27 @@
   nick.addEventListener('input', () => fieldError(nick, ''));
   function request(event, payload) {
     return new Promise((resolve, reject) => {
-      if (!socket || !socket.connected) {
+      if (!socket) {
         reject(new Error('接続を確認して、もう一度お試しください。'));
         return;
       }
-      socket.timeout(7000).emit(event, payload, (timeout, result) => {
-        if (timeout || !result) reject(new Error('応答がありません。通信状況を確認してもう一度お試しください。'));
-        else resolve(result);
-      });
+      let connectionTimer;
+      function send() {
+        clearTimeout(connectionTimer);
+        socket.timeout(7000).emit(event, payload, (timeout, result) => {
+          if (timeout || !result) reject(new Error('応答がありません。通信状況を確認してもう一度お試しください。'));
+          else resolve(result);
+        });
+      }
+      if (socket.connected) {
+        send();
+        return;
+      }
+      socket.once('connect', send);
+      connectionTimer = setTimeout(() => {
+        socket.off('connect', send);
+        reject(new Error('接続できませんでした。通信状況を確認してもう一度お試しください。'));
+      }, 15000);
     });
   }
 

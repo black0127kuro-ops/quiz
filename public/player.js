@@ -14,10 +14,19 @@
   document.getElementById('me-nick').textContent = nick;
 
   const tokenKey = 'playerToken:' + code;
+  const motion = window.QuizItemMotion.mount(document.querySelector('.button-column [data-item-motion]'));
+  const handMount = document.querySelector('[data-item-motion="hand"]');
+  const handMotion = window.QuizItemMotion.mount(handMount);
+  let handItemId = null;
+  function clearMotion() {
+    motion.clear();
+    handMotion.clear();
+  }
   const connection = document.getElementById('connection');
   let joined = false;
   let restoringText = false;
   function backToEntry(message) {
+    clearMotion();
     joined = false;
     sessionStorage.setItem('joinError', message);
     sessionStorage.setItem('playerRoom', code);
@@ -53,6 +62,7 @@
     });
   });
   function showConnection(text) {
+    clearMotion();
     joined = false;
     connection.textContent = text;
     connection.hidden = false;
@@ -220,7 +230,9 @@
     if (!itemsFeatureOn()) return;
     const windowOpen = joined && socket.connected && lastState?.itemWindowOpen === true;
     const rows = [];
+    let handIndex = 0;
     for (const item of items) {
+      if (item.id === handItemId) handIndex = rows.length;
       const count = itemInventory.held[item.id] || 0;
       if (!count) continue;
       const used = itemInventory.uses[item.id] || 0;
@@ -249,6 +261,7 @@
       empty.textContent = '手持ちのアイテムはありません。';
       rows.push(empty);
     }
+    rows.splice(handIndex, 0, handMount);
     itemsGrid.replaceChildren(...rows);
     const hints = [];
     const queued = items.find(item => item.id === itemInventory.queued);
@@ -372,6 +385,9 @@
   // -------------------- Socket events --------------------
   socket.on('state', (state) => {
     lastState = state;
+    const motionEnabled = state.itemsEnabled && state.hostConnected !== false && !state.results;
+    motion.setEnabled(motionEnabled);
+    handMotion.setEnabled(motionEnabled);
     serverClockOffset = (state.serverNow ?? Date.now()) - performance.now();
     itemInventory.enabled = state.itemsEnabled === true;
     sentBuzz = false;
@@ -450,16 +466,27 @@
     renderItemsGrid();
   });
   const itemMessage = document.getElementById('item-message');
+  socket.on('itemAnimation', event => {
+    handMotion.clear();
+    motion.play(event);
+  });
   socket.on('itemGranted', (data) => {
+    itemMessage.classList.remove('seat-sr');
     if (data?.itemName) itemMessage.textContent = `「${data.itemName}」を受け取りました。`;
   });
   socket.on('itemUseResult', (res) => {
     if (!res) return;
     if (res.ok) {
+      motion.clear();
+      handItemId = res.itemId;
+      renderItemsGrid();
+      handMotion.play({ itemId: res.itemId, phase: 'use' });
+      itemMessage.classList.add('seat-sr');
       itemMessage.textContent = res.message || 'アイテムを使いました。';
       return;
     }
     itemRequestPending = false;
+    itemMessage.classList.remove('seat-sr');
     renderItemsGrid();
     const errors = {
       blocked_exclusive: '同時に使用できる枠が埋まっています。今回のアイテムは手持ちに残ります。',
@@ -505,6 +532,7 @@
     phaseLabel.textContent = '早押し受付中';
   });
   socket.on('questionStart', ({ qNumber, itemEffects }) => {
+    handMotion.clear();
     itemMessage.textContent = '';
     restoringText = false;
     judgement.hidden = true;
@@ -531,6 +559,7 @@
     phaseLabel.textContent = '出題中';
   });
   socket.on('questionPrepared', () => {
+    clearMotion();
     typedEl.textContent = '';
     caretEl.style.display = 'none';
     resetText();
@@ -538,6 +567,7 @@
     phaseLabel.textContent = '次の問題';
   });
   socket.on('nextQuestion', () => {
+    clearMotion();
     judgement.hidden = true;
     myItemEffects = {};
     applyItemVisuals();
@@ -606,6 +636,7 @@
   const viewResults = document.getElementById('view-results');
   viewResults.addEventListener('click', () => resultsDialog.showModal());
   function showResults(players) {
+    clearMotion();
     viewResults.hidden = false;
     const sorted = rankPlayers(players);
     const me = sorted.find(p => p.id === myPlayerId);
@@ -625,6 +656,7 @@
   socket.on('showResults', ({ players }) => showResults(players));
   socket.on('hideResults', closeResults);
   socket.on('quizReplayed', () => {
+    clearMotion();
     closeResults();
     judgement.hidden = true;
     resetText();

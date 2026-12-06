@@ -10,6 +10,21 @@
 .reading-content section:first-child { padding-top: 0; }
 .reading-content h2, .terms-section h2 { margin: 0 0 16px; font: 700 clamp(23px,3vw,30px)/1.5 var(--font-title); }
 .reading-content h3 { font-size: 17px; margin: 25px 0 4px; }
+.animation-demo { max-width: 590px; margin: 22px 0 30px; padding: clamp(16px,3vw,26px); background: var(--panel); border: 1px solid var(--border); border-top: 3px solid var(--text); scroll-margin-top: 16px; }
+.reading-content .animation-demo h3 { margin: 0 0 15px; font: 700 21px/1.4 var(--font-title); }
+.animation-demo label { display: inline-block; margin-right: 10px; font-size: 14px; }
+.animation-demo select { max-width: 100%; padding: 6px 25px 6px 9px; border: 1px solid var(--border-2); border-radius: 4px; background: var(--panel); }
+.animation-demo__stage { display: grid; align-items: center; min-height: 154px; margin-block: 14px; background: var(--bg); }
+.animation-demo__stage .item-motion { position: static; width: 100%; max-width: none; margin: 0; padding: 12px; border: 0; background: transparent; justify-content: center; }
+.animation-demo__stage .item-motion__art { width: min(52%,240px); height: auto; aspect-ratio: 120 / 64; }
+.animation-demo__stage .item-motion__copy { max-width: 42%; }
+@media (max-width: 500px) {
+  .animation-demo__stage .item-motion { flex-direction: column; gap: 0; text-align: center; }
+  .animation-demo__stage .item-motion__art { width: min(90%,205px); }
+  .animation-demo__stage .item-motion__copy { max-width: 100%; }
+}
+.animation-demo__controls { display:flex; flex-wrap:wrap; gap:8px; }
+.reading-content .animation-demo p { margin: 12px 0 0; color: var(--muted); }
 .reading-content p, .terms-section p, .terms-section li { font-size: 15px; line-height: 1.9; margin: .6em 0; }
 .instructions { padding-left: 1.5em; }
 .instructions li { padding-left: .35em; margin: 12px 0; }

@@ -7,6 +7,7 @@
   const hostToken = sessionStorage.getItem(tokenKey);
   const status = document.getElementById('connection-status');
   const workspace = document.getElementById('host-workspace');
+  const motion = window.QuizItemMotion.mount(document.querySelector('[data-item-motion]'));
   document.getElementById('room-code').textContent = roomCode || '----';
 
   // ----- 入口で作成した部屋に司会として再接続 -----
@@ -41,6 +42,7 @@
     }
   }
   function unavailable(message, terminal = false) {
+    motion.clear();
     hostReady = false;
     stopResultsCue();
     QuizSound.stopCountdown();
@@ -1116,7 +1118,9 @@
   });
 
   // ===== ソケットイベント =====
+  socket.on('itemAnimation', event => motion.play(event));
   socket.on('state', (state) => {
+    motion.setEnabled(state.itemsEnabled && state.hostConnected !== false && !state.results);
     if (Number.isFinite(state.serverNow)) clockOrigin = { server: state.serverNow, local: performance.now() };
     lastState = state;
     syncHostItemsFromState(state);
@@ -1243,6 +1247,7 @@
     phaseLabel.textContent = '出題中';
   });
   socket.on('questionPrepared', ({ index } = {}) => {
+    motion.clear();
     currentAnswer = null;
     if (Number.isInteger(index) && questions[index]) { selectedIdx = hostCurrentIndex = index; loadEditor(); }
     typedEl.textContent = '';
@@ -1251,6 +1256,7 @@
     phaseLabel.textContent = '次の問題';
   });
   socket.on('nextQuestion', () => {
+    motion.clear();
     currentAnswer = null;
     typedEl.textContent = '';
     caretEl.style.display = 'none';
@@ -1311,6 +1317,7 @@
   socket.on('showResults', ({ players }) => showResults(players, true));
   socket.on('hideResults', () => closeModal('results-backdrop'));
   socket.on('quizReplayed', () => {
+    motion.clear();
     currentAnswer = null;
     closeModal('results-backdrop');
     typedEl.textContent = '';
@@ -1482,6 +1489,7 @@
   }
 
   function showResults(players, sound) {
+    motion.clear();
     const sorted = [...players].sort((a, b) => b.score - a.score);
     let rank = 0;
     podiumEl.replaceChildren();

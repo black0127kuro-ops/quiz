@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/style.css" />
   <link rel="stylesheet" href="/theme.css" />
   <link rel="stylesheet" href="/host.css" />
+  <link rel="stylesheet" href="/item-motion.css" />
 </head>
 <body class="host-page">
   <a class="host-skip" href="#main">進行席へ移動</a>
@@ -79,6 +80,7 @@
             <button id="btn-next" class="btn ghost" disabled>次の問題を用意</button>
             <button id="btn-reveal-answer" class="btn ghost" disabled>正解を公開</button>
           </div>
+          <div data-item-motion role="status" aria-atomic="true" hidden></div>
         </section>
         <aside class="host-roster" aria-label="参加状況">
           <div class="ranking">
@@ -292,8 +294,10 @@
   <script src="/socket.io/socket.io.js"></script>
   <script src="/sound.js"></script>
   <script src="/presets.js"></script>
-  <script src="/items-catalog.js"></script>
   <script src="/quiz-sets-store.js"></script>
+  <script src="/items-catalog.js"></script>
+  <script src="/item-art.js"></script>
+  <script src="/item-motion.js"></script>
   <script src="/host.js"></script>
 </body>
 </html>

@@ -4,6 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>会場投影｜早押しクイズ</title>
   <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/player.css">
+  <link rel="stylesheet" href="/item-motion.css">
 </head>
 <body class="seat-page audience-page">
   <header class="site-header"><div class="site-header-inner">
@@ -26,6 +27,7 @@
           <p class="seat-timer" id="aud-answer" hidden><span id="aud-who"></span><span><b id="aud-timer"></b> 秒</span></p>
           <p id="judge-note" class="judge-note" role="status" hidden></p>
           <div id="explanation" class="seat-explanation"><h2>正解と解説</h2><p id="exp-answer"></p><p id="exp-text"></p></div>
+          <div data-item-motion role="status" aria-atomic="true" hidden></div>
         </section>
         <aside class="aud-ledger"><section class="seat-list"><h2>早押し順 <small>先着5人</small></h2><ol id="queue"></ol></section>
           <section class="seat-list" id="scores" hidden><h2>得点</h2><ol id="score-list"></ol></section></aside>
@@ -33,6 +35,8 @@
     </div>
     <section class="aud-results" id="final-results" hidden><h2>結果発表</h2><ol class="seat-results" id="podium"></ol></section>
   </main>
-  <script src="/socket.io/socket.io.js"></script><script src="/audience.js"></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/items-catalog.js"></script><script src="/item-art.js"></script><script src="/item-motion.js"></script>
+  <script src="/audience.js"></script>
 </body>
 </html>

@@ -100,12 +100,12 @@
   .seat-frame,.audience-page .seat-frame { width:calc(100% - 32px); padding-top:22px; }
   .audience-page .site-header-inner { width:calc(100% - 32px); }
   .seat-heading { margin-bottom:15px; padding-bottom:13px; }
-  .seat-grid,.seat-grid.left,.audience-page .site-header-inner { width:min(100% - 64px,1550px); max-width:none; padding:0; }
-#view-results { margin-top:14px; }
-.aud-grid { grid-template-columns:minmax(0,1fr); }
+  .seat-grid,.seat-grid.left,.aud-grid { grid-template-columns:minmax(0,1fr); }
   .seat-grid.left .question-column { order:0; }
   .question-board { min-height:128px; padding:16px; }
   .board-top { margin-bottom:10px; }
+  .live-question .seat-question-scroll { height:clamp(85px,24dvh,160px); }
+  .seat-question-scroll { max-height:clamp(85px,24dvh,160px); overflow-y:auto; overscroll-behavior-y:contain; }
   .button-column { padding:13px; }
   .seat-hardware { margin:10px 0 24px; }
   .seat-hardware .buzz--default { width:132px; }

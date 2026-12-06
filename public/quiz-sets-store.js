@@ -38,7 +38,14 @@
   }
 
   function normalizeQuestions(arr) {
-    return (arr || []).slice(0, MAX_QUESTIONS_PER_SET).map(normalizeQuestion);
+    const ids = new Set();
+    return (arr || []).slice(0, MAX_QUESTIONS_PER_SET).map(raw => {
+      const question = normalizeQuestion(raw);
+      question.id = question.id.slice(0, 32);
+      while (ids.has(question.id)) question.id = newId();
+      ids.add(question.id);
+      return question;
+    });
   }
 
   function validateImport(questions) {

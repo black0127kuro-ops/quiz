@@ -10,44 +10,99 @@
   document.getElementById('room-code').textContent = code;
   document.getElementById('me-nick').textContent = nick;
 
-  socket.emit('joinRoom', { code, nickname: nick }, (res) => {
-    if (!res || !res.ok) {
-      const msg = res && res.error === 'room_full'
-        ? 'この部屋は定員に達しています。'
-        : res && res.error === 'rate_limited'
-          ? '参加の試行回数が多すぎます。しばらく待ってからお試しください。'
-          : '部屋への参加に失敗しました。';
-      alert(msg);
-      location.href = '/';
-    }
-  });
-  // 再接続（ネット瞬断・タブ復帰時）で部屋に入り直す
+  const tokenKey = 'playerToken:' + code;
+  const connection = document.getElementById('connection');
+  let joined = false;
+  let restoringText = false;
+  function backToEntry(message) {
+    joined = false;
+    sessionStorage.setItem('joinError', message);
+    sessionStorage.setItem('playerRoom', code);
+    sessionStorage.setItem('playerNick', nick);
+    socket.disconnect();
+    location.replace('/');
+  }
+  const joinErrors = {
+    room_full: '部屋が満員です。司会にお知らせください。',
+    room_not_found: 'その部屋は見つかりません。番号を確認してください。',
+    invalid_player_token: '前回の参加情報の期限が切れました。もう一度参加してください。',
+    rate_limited: '少し時間を置いて、もう一度参加してください。'
+  };
   socket.on('connect', () => {
-    mySocketId = socket.id;
-    socket.emit('joinRoom', { code, nickname: nick }, (res) => {
-      if (res && !res.ok && res.error === 'room_not_found') {
-        alert('部屋が見つかりません。トップに戻ります。');
-        location.href = '/';
+    socket.emit('joinRoom', { code, nickname: nick, playerToken: sessionStorage.getItem(tokenKey) }, (res) => {
+      if (!res || !res.ok) {
+        if (res?.error === 'invalid_player_token') sessionStorage.removeItem(tokenKey);
+        backToEntry(joinErrors[res?.error] || '部屋に入れませんでした。もう一度参加してください。');
+        return;
       }
+      sessionStorage.setItem(tokenKey, res.playerToken);
+      sessionStorage.setItem('playerRoom', code);
+      sessionStorage.setItem('playerNick', res.nickname || nick);
+      document.getElementById('me-nick').textContent = res.nickname || nick;
+      myPlayerId = res.playerId;
+      resetText();
+      myItemEffects = res.itemEffects || {};
+      restoringText = Boolean(res.itemEffects);
+      applyItemVisuals();
+      joined = true;
+      connection.hidden = true;
+      if (lastState) updateBuzzButton(lastState);
     });
   });
-
-  document.getElementById('btn-home').addEventListener('click', () => {
-    if (!confirm('ホーム画面に戻ります。部屋から退出しますがよろしいですか？')) return;
-    sessionStorage.removeItem('playerNick');
-    sessionStorage.removeItem('playerRoom');
-    location.href = '/';
+  function showConnection(text) {
+    joined = false;
+    connection.textContent = text;
+    connection.hidden = false;
+    hideAnswerBanner();
+    hideAutoBanner();
+    updateBuzzButton(lastState);
+  }
+  socket.on('disconnect', () => showConnection('通信が途切れました。部屋に再接続しています。'));
+  socket.on('connect_error', () => showConnection('サーバーに接続できません。自動で再接続します。'));
+  socket.on('sessionReplaced', () => {
+    sessionStorage.removeItem(tokenKey);
+    backToEntry('別のタブで回答席が開かれました。そちらに戻ってください。');
+  });
+  const leaveDialog = document.getElementById('leave-dialog');
+  document.getElementById('btn-home').addEventListener('click', () => leaveDialog.showModal());
+  document.getElementById('stay').addEventListener('click', () => leaveDialog.close());
+  document.getElementById('leave').addEventListener('click', () => {
+    document.getElementById('leave').disabled = true;
+    if (!joined) {
+      document.getElementById('leave').disabled = false;
+      leaveDialog.close();
+      connection.hidden = false;
+      connection.textContent = '通信が戻ったら、もう一度退室を選んでください。';
+      return;
+    }
+    socket.timeout(4000).emit('leaveRoom', { code }, (err, res) => {
+      if (err || !res?.ok) {
+        document.getElementById('leave').disabled = false;
+        leaveDialog.close();
+        connection.hidden = false;
+        connection.textContent = '退室を確認できません。通信が戻ったら、もう一度お試しください。';
+        return;
+      }
+      sessionStorage.removeItem(tokenKey);
+      sessionStorage.removeItem('playerRoom');
+      sessionStorage.removeItem('playerNick');
+      location.replace('/');
+    });
   });
 
   // 押ボタンの左右配置トグル（localStorage に永続化）
   const buzzRow = document.getElementById('buzz-row');
   const SIDE_KEY = 'quiz-buzzer-buzz-side';
-  if (localStorage.getItem(SIDE_KEY) === 'right') {
-    buzzRow.classList.add('right');
+  const sideButton = document.getElementById('btn-toggle-side');
+  function setButtonSide(side) {
+    buzzRow.classList.toggle('left', side === 'left');
+    sideButton.setAttribute('aria-pressed', String(side === 'left'));
   }
-  document.getElementById('btn-toggle-side').addEventListener('click', () => {
-    buzzRow.classList.toggle('right');
-    localStorage.setItem(SIDE_KEY, buzzRow.classList.contains('right') ? 'right' : 'left');
+  setButtonSide(localStorage.getItem(SIDE_KEY));
+  sideButton.addEventListener('click', () => {
+    const side = buzzRow.classList.contains('left') ? 'right' : 'left';
+    localStorage.setItem(SIDE_KEY, side);
+    setButtonSide(side);
   });
 
   // 押ボタンデザイン切替（localStorage に永続化）
@@ -74,14 +129,12 @@
     }
     localStorage.setItem(SKIN_KEY, skin.id);
     skinBar.querySelectorAll('.skin-pick').forEach(btn => {
-      btn.classList.toggle('active', btn.getAttribute('data-skin') === skin.id);
+      const selected = btn.dataset.skin === skin.id;
+      btn.classList.toggle('active', selected);
+      btn.setAttribute('aria-pressed', String(selected));
     });
   }
 
-  const skinLabel = document.createElement('span');
-  skinLabel.className = 'buzz-skin-label';
-  skinLabel.textContent = 'デザイン:';
-  skinBar.appendChild(skinLabel);
   BUZZ_SKINS.forEach(skin => {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -89,9 +142,7 @@
     btn.setAttribute('data-skin', skin.id);
     btn.title = skin.label;
     btn.setAttribute('aria-label', skin.label);
-    if (skin.id === 'default') {
-      btn.textContent = skin.short;
-    }
+    btn.textContent = skin.label;
     btn.addEventListener('click', () => applyBuzzSkin(skin.id));
     skinBar.appendChild(btn);
   });
@@ -116,6 +167,7 @@
     el.className = 'item-feed-msg ' + (scope === 'private' ? 'item-feed-private' : 'item-feed-public');
     el.textContent = text;
     itemFeedList.appendChild(el);
+    itemFeedPanel.hidden = false;
     while (itemFeedList.children.length > 25) itemFeedList.removeChild(itemFeedList.firstChild);
     itemFeedList.scrollTop = itemFeedList.scrollHeight;
   }
@@ -131,33 +183,19 @@
     const base = (lastState && lastState.revealSpeed) || 150;
     return myItemEffects.slow2x ? Math.max(20, base * 2) : Math.max(20, base);
   }
-  function canAppendReveal() {
-    return !titleActive && !revealReplayTimer && Date.now() >= revealGateOpenAt;
-  }
   function onTitleRevealReady() {
-    const runGatedReveal = () => {
-      revealGateOpenAt = Date.now();
-      applyItemVisuals();
-      startRevealReplayIfNeeded();
-      caretEl.style.display = 'inline-block';
+    const startText = () => {
+      revealGateOpenAt = Date.now() + (myItemEffects.delayMs || 0);
+      showAvailableText();
       if (lastState) updateBuzzButton(lastState);
     };
-    const afterDelay = () => {
-      const d = myItemEffects.delayMs || 0;
-      if (d > 0) setTimeout(runGatedReveal, d);
-      else runGatedReveal();
-    };
     if (myItemEffects.flash && myItemEffects.fullText) {
-      if (flashTimer) clearTimeout(flashTimer);
       typedEl.textContent = myItemEffects.fullText;
       flashTimer = setTimeout(() => {
         typedEl.textContent = '';
-        clearRevealQueue();
-        afterDelay();
+        startText();
       }, 1000);
-    } else {
-      afterDelay();
-    }
+    } else startText();
   }
   function itemsFeatureOn() {
     const held = itemInventory.held || {};
@@ -167,52 +205,51 @@
   function updateItemsPanelsVisibility() {
     const on = itemsFeatureOn();
     if (itemsPanel) itemsPanel.style.display = on ? '' : 'none';
-    if (itemFeedPanel) itemFeedPanel.style.display = '';
+    if (itemFeedPanel) itemFeedPanel.hidden = !itemFeedList.childElementCount;
   }
   function renderItemsGrid() {
     if (!itemsGrid || !window.ITEM_CATALOG) return;
     itemsGrid.innerHTML = '';
     updateItemsPanelsVisibility();
     const enabled = itemsFeatureOn();
-    const ids = itemInventory.enabledIds || [];
     if (!enabled) return;
     const held = itemInventory.held || {};
     const heldIds = Object.keys(held).filter(id => (held[id] || 0) > 0);
     if (!heldIds.length) {
       const empty = document.createElement('p');
       empty.className = 'items-empty-hint';
-      empty.textContent = '所持アイテムなし（主催者が問題の合間に配布します）';
+      empty.textContent = '手持ちのアイテムはありません。';
       itemsGrid.appendChild(empty);
     } else {
-    heldIds.forEach(itemId => {
-      const def = (window.ITEM_CATALOG && window.ITEM_CATALOG.find(x => x.id === itemId)) || null;
-      const label = def ? def.name : itemId;
-      const emoji = def ? def.emoji : '🎁';
-      const desc = def && def.desc ? def.desc : '';
-      const count = held[itemId] || 0;
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      const shieldStacks = itemInventory.shieldStacks || 0;
-      btn.className = 'item-btn'
-        + (itemInventory.queued === itemId ? ' queued' : '')
-        + (itemId === 'shield' && shieldStacks > 0 ? ' shield-active' : '');
-      btn.disabled = count < 1 || !!(lastState && (lastState.revealing || lastState.answeringId));
-      const usesLabel = itemId === 'shield' && shieldStacks > 0
-        ? `所持${count} / 🛡${shieldStacks}枚`
-        : `×${count}`;
-      btn.innerHTML =
-        `<span class="item-btn-head">`
-        + `<span class="emoji">${emoji}</span>`
-        + `<span class="name">${escapeHtml(label)}</span>`
-        + `<span class="uses">${usesLabel}</span>`
-        + `</span>`
-        + (desc ? `<span class="item-desc">${escapeHtml(desc)}</span>` : '');
-      btn.addEventListener('click', () => {
-        if (btn.disabled) return;
-        socket.emit('useItem', { itemId });
+      heldIds.forEach(itemId => {
+        const def = (window.ITEM_CATALOG && window.ITEM_CATALOG.find(x => x.id === itemId)) || null;
+        const label = def ? def.name : itemId;
+        const emoji = def ? def.emoji : '🎁';
+        const desc = def && def.desc ? def.desc : '';
+        const count = held[itemId] || 0;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        const shieldStacks = itemInventory.shieldStacks || 0;
+        btn.className = 'item-btn'
+          + (itemInventory.queued === itemId ? ' queued' : '')
+          + (itemId === 'shield' && shieldStacks > 0 ? ' shield-active' : '');
+        btn.disabled = count < 1 || !!(lastState && (lastState.revealing || lastState.answeringId));
+        const usesLabel = itemId === 'shield' && shieldStacks > 0
+          ? `所持${count} / 🛡${shieldStacks}枚`
+          : `×${count}`;
+        btn.innerHTML =
+          `<span class="item-btn-head">`
+          + `<span class="emoji">${emoji}</span>`
+          + `<span class="name">${escapeHtml(label)}</span>`
+          + `<span class="uses">${usesLabel}</span>`
+          + `</span>`
+          + (desc ? `<span class="item-desc">${escapeHtml(desc)}</span>` : '');
+        btn.addEventListener('click', () => {
+          if (btn.disabled) return;
+          socket.emit('useItem', { itemId });
+        });
+        itemsGrid.appendChild(btn);
       });
-      itemsGrid.appendChild(btn);
-    });
     }
     const hints = [];
     if (itemInventory.queued) {
@@ -241,82 +278,107 @@
   const countEl = document.getElementById('count');
   const autoBanner = document.getElementById('auto-banner');
   const autoCountEl = document.getElementById('auto-count');
-  const flash = document.getElementById('flash');
+  const judgement = document.getElementById('judge-note');
+  const boardWait = document.getElementById('board-wait');
+  const buzzStatus = document.getElementById('buzz-status');
+  const buzzInstruction = document.getElementById('buzz-instruction');
+  const resultsDialog = document.getElementById('results-backdrop');
+  let sentBuzz = false;
+  let resultsShown = false;
   const meScore = document.getElementById('me-score');
 
-  let mySocketId = null;
+  let myPlayerId = null;
   let lastState = null;
   let answerInterval = null;
   let autoInterval = null;
-  // タイトル演出中はサーバから届いた reveal をキューに積み、タイトル終了後に
-  // リビール速度で 1 文字ずつ流す（タブ切替や時刻ずれの防衛策）
   let titleActive = false;
-  const pendingReveals = [];
-  let revealReplayTimer = null;
-  function clearRevealQueue() {
-    pendingReveals.length = 0;
-    if (revealReplayTimer) {
-      clearInterval(revealReplayTimer);
-      revealReplayTimer = null;
+  let availableText = '';
+  let lastDrawAt = 0;
+  let drawTimer;
+  function resetText() {
+    clearTimeout(drawTimer);
+    clearTimeout(flashTimer);
+    clearTimeout(titleTimer1);
+    clearTimeout(titleTimer2);
+    titleOverlay.classList.remove('show','fading');
+    titleActive = false;
+    availableText = '';
+    lastDrawAt = 0;
+    revealGateOpenAt = 0;
+    typedEl.textContent = '';
+  }
+  function showAvailableText() {
+    clearTimeout(drawTimer);
+    if (titleActive || revealGateOpenAt === Infinity) return;
+    const paced = myItemEffects.slow2x || myItemEffects.delayMs || myItemEffects.flash;
+    const due = Math.max(revealGateOpenAt, paced ? lastDrawAt + getRevealIntervalMs() : 0);
+    const delay = due - Date.now();
+    if (delay > 0) {
+      drawTimer = setTimeout(showAvailableText, delay);
+      return;
     }
+    if (typedEl.textContent === availableText) return;
+    const length = paced ? Math.min(availableText.length, typedEl.textContent.length + 1) : availableText.length;
+    typedEl.textContent = availableText.slice(0, length);
+    if (length) boardWait.hidden = true;
+    lastDrawAt = Date.now();
+    if (length < availableText.length) drawTimer = setTimeout(showAvailableText, getRevealIntervalMs());
   }
-  function startRevealReplayIfNeeded() {
-    if (revealReplayTimer) return;
-    if (pendingReveals.length === 0) return;
-    if (!canAppendReveal()) return;
-    const speed = getRevealIntervalMs();
-    typedEl.textContent += pendingReveals.shift();
-    if (pendingReveals.length === 0) return;
-    revealReplayTimer = setInterval(() => {
-      if (pendingReveals.length === 0) {
-        clearInterval(revealReplayTimer);
-        revealReplayTimer = null;
-        return;
-      }
-      typedEl.textContent += pendingReveals.shift();
-    }, speed);
-  }
-
-  socket.on('connect', () => { mySocketId = socket.id; });
-  // 注: 上の connect ハンドラで joinRoom を再送している（接続時/再接続時両対応）。
-  // ここでは mySocketId 更新のみ（重複登録）を維持しても動作問題ないが、
-  // 確実に id を最新に保つために残している。
-
-  buzzBtn.addEventListener('pointerdown', (e) => {
-    if (buzzBtn.disabled) return;
-    e.preventDefault();
+  let buzzRetryTimer;
+  let keyboardBuzz = false;
+  function submitBuzz(fromKeyboard = false) {
+    if (!joined || !socket.connected || buzzBtn.disabled || sentBuzz) return;
+    sentBuzz = true;
+    keyboardBuzz = fromKeyboard;
+    updateBuzzButton(lastState);
     socket.emit('buzz');
-    buzzBtn.classList.add('pressed');
+    clearTimeout(buzzRetryTimer);
+    buzzRetryTimer = setTimeout(() => {
+      sentBuzz = false;
+      updateBuzzButton(lastState);
+    }, 3500);
+  }
+  buzzBtn.addEventListener('pointerdown', (event) => {
+    if (event.isPrimary && event.button === 0) submitBuzz();
   });
-  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev =>
-    buzzBtn.addEventListener(ev, () => buzzBtn.classList.remove('pressed'))
-  );
-  document.addEventListener('keydown', (e) => {
-    if (e.code === 'Space' && !e.repeat) {
-      if (buzzBtn.disabled) return;
-      e.preventDefault();
-      socket.emit('buzz');
-      buzzBtn.classList.add('pressed');
-    }
+  buzzBtn.addEventListener('click', event => {
+    if (event.detail === 0) submitBuzz(true);
   });
-  document.addEventListener('keyup', (e) => { if (e.code === 'Space') buzzBtn.classList.remove('pressed'); });
+  document.addEventListener('keydown', (event) => {
+    if (event.defaultPrevented || event.code !== 'Space' || event.repeat ||
+        event.ctrlKey || event.metaKey || event.altKey || resultsDialog.open || leaveDialog.open) return;
+    if (event.target !== buzzBtn && event.target.closest('button, a, input, textarea, select, summary, [contenteditable]')) return;
+    if (buzzBtn.disabled) return;
+    event.preventDefault();
+    submitBuzz(true);
+  });
 
   // リアクション送信
   document.getElementById('reaction-bar').addEventListener('click', (e) => {
     const t = e.target.closest('.reaction-btn');
     if (!t) return;
     const emoji = t.getAttribute('data-emoji');
-    if (emoji) socket.emit('reaction', { emoji });
+    if (emoji && joined && socket.connected) socket.emit('reaction', { emoji });
   });
 
   // -------------------- Socket events --------------------
   socket.on('state', (state) => {
     lastState = state;
-    if (state.itemsEnabled) itemInventory.enabled = true;
+    itemInventory.enabled = state.itemsEnabled === true;
+    sentBuzz = false;
+    connection.hidden = joined && state.hostConnected !== false;
+    if (joined && !state.hostConnected) connection.textContent = '司会の再接続を待っています。';
 
-    if (!titleActive && !revealReplayTimer) {
-      typedEl.textContent = state.questionVisible || '';
-    }
+    availableText = state.questionVisible || '';
+    if (restoringText && state.questionStartedAt) {
+      const interval = getRevealIntervalMs();
+      revealGateOpenAt = state.questionStartedAt + (myItemEffects.delayMs || 0);
+      const elapsed = Math.max(0, Date.now() - revealGateOpenAt);
+      typedEl.textContent = availableText.slice(0, Math.floor(elapsed / interval));
+      lastDrawAt = Date.now() - (elapsed % interval);
+      restoringText = false;
+    } else if (restoringText) revealGateOpenAt = Infinity;
+    showAvailableText();
 
     if (state.revealing) {
       caretEl.style.display = 'inline-block'; stage.classList.remove('paused');
@@ -333,21 +395,34 @@
     }
 
     renderRanking(state);
-    renderScoreboard(state);
-    updateAnswerBanner(state);
-    updateAutoBanner(state);
+    if (state.showScoreToPlayers) renderScoreboard(state);
+    else scoreList.replaceChildren();
+    if (state.hostConnected) {
+      updateAnswerBanner(state);
+      updateAutoBanner(state);
+    } else {
+      hideAnswerBanner();
+      hideAutoBanner();
+    }
     updateBuzzButton(state);
 
-    qIndexEl.textContent = state.qNumber > 0 ? `第${toFullWidth(state.qNumber)}問` : '';
-
-    if (state.revealing) hideExplanationBanner();
+    qIndexEl.textContent = state.qNumber > 0 ? `第${state.qNumber}問` : '問題';
+    boardWait.hidden = titleActive || Boolean(typedEl.textContent) || Boolean(state.questionStartedAt);
+    boardWait.textContent = state.qNumber ? '次の出題を待っています。' : '最初の問題を待っています。';
+    if (state.questionSettled) phaseLabel.textContent = '受付終了';
+    else if (state.answeringId) phaseLabel.textContent = '回答中';
+    else if (state.buzzOpen) phaseLabel.textContent = '早押し受付中';
+    if (state.explanation) showExplanation(state.explanation);
+    else hideExplanationBanner();
+    if (Array.isArray(state.results)) showResults(state.results);
+    else closeResults();
 
     // 主催者がスコア表示を OFF にしている場合は隠す
     const showScore = state.showScoreToPlayers === true;
-    if (scoreboardEl) scoreboardEl.style.display = showScore ? '' : 'none';
-    if (meScoreWrap)  meScoreWrap.style.display  = showScore ? '' : 'none';
+    if (scoreboardEl) scoreboardEl.hidden = !showScore;
+    if (meScoreWrap)  meScoreWrap.hidden = !showScore;
 
-    const me = state.players.find(p => p.id === mySocketId);
+    const me = state.players.find(p => p.id === myPlayerId);
     if (me) meScore.textContent = me.score || 0;
 
     updateItemsPanelsVisibility();
@@ -377,17 +452,19 @@
     renderItemsGrid();
   });
   socket.on('itemUseResult', (res) => {
-    if (res && res.ok) {
+    if (!res) return;
+    if (res.ok) {
       if (res.itemId && itemInventory.held) {
         const n = (itemInventory.held[res.itemId] || 0) - 1;
         if (n <= 0) delete itemInventory.held[res.itemId];
         else itemInventory.held[res.itemId] = n;
       }
-      if (res.message && itemQueueHint) itemQueueHint.textContent = res.message;
+      document.getElementById('item-message').textContent = res.message || 'アイテムを使いました。';
       renderItemsGrid();
     } else {
-      if (res.error === 'blocked_exclusive') return;
+
       const err = {
+        blocked_exclusive: 'このアイテムはほかのアイテムと同時に使えません。',
         items_off: 'アイテムはOFFです',
         busy: '出題・回答中は使えません',
         no_item: 'このアイテムを所持していません',
@@ -399,32 +476,25 @@
         leader_no_points: '1位の点数が0のため使えません',
         rank_too_high: '4位以下のときだけ使えます'
       };
-      alert(err[res.error] || 'アイテムを使えませんでした');
+      document.getElementById('item-message').textContent = err[res.error] || 'アイテムを使えませんでした。';
     }
   });
   socket.on('itemFeed', (msg) => {
     if (!msg || !msg.text) return;
-    if (itemFeedPanel) itemFeedPanel.style.display = '';
     appendItemFeed(msg.text, msg.scope || 'public');
   });
   socket.on('itemFeedHistory', (list) => {
     if (!itemFeedList || !Array.isArray(list)) return;
-    if (itemFeedPanel) itemFeedPanel.style.display = '';
     itemFeedList.innerHTML = '';
+    itemFeedPanel.hidden = !list.length;
     list.forEach(m => appendItemFeed(m.text, m.scope || 'public'));
   });
 
-  socket.on('reveal', ({ char }) => {
+  socket.on('reveal', ({ char, index }) => {
     hideExplanationBanner();
-    if (!canAppendReveal()) {
-      pendingReveals.push(char);
-      return;
-    }
-    if (revealReplayTimer) {
-      pendingReveals.push(char);
-    } else {
-      typedEl.textContent += char;
-    }
+    if (index <= availableText.length) return;
+    availableText += char;
+    showAvailableText();
   });
   socket.on('revealEnd', () => {
     caretEl.style.display = 'none'; stage.classList.remove('paused');
@@ -434,9 +504,12 @@
     stage.classList.add('paused');
     phaseLabel.textContent = '早押し受付中';
   });
-  socket.on('questionStart', ({ qIndex, qNumber, itemEffects }) => {
+  socket.on('questionStart', ({ qNumber, itemEffects }) => {
+    restoringText = false;
+    judgement.hidden = true;
+    boardWait.hidden = true;
     hideExplanationBanner();
-    if (flashTimer) clearTimeout(flashTimer);
+    resetText();
     myItemEffects = itemEffects || { delayMs: 0, flip: false, mirror: false, flash: false, slow2x: false, fullText: '', answerMs: 10000 };
     revealGateOpenAt = Infinity;
     applyItemVisuals();
@@ -446,27 +519,30 @@
     phaseLabel.textContent = '出題中';
     showTitleOverlay(qNumber, onTitleRevealReady);
     if (typeof qNumber === 'number' && qNumber > 0) {
-      qIndexEl.textContent = `第${toFullWidth(qNumber)}問`;
+      qIndexEl.textContent = `第${qNumber}問`;
     } else {
       qIndexEl.textContent = '';
     }
   });
   socket.on('questionResume', () => {
+    judgement.hidden = true;
     caretEl.style.display = 'inline-block'; stage.classList.remove('paused');
     phaseLabel.textContent = '出題中';
   });
   socket.on('questionPrepared', () => {
     typedEl.textContent = '';
     caretEl.style.display = 'none';
-    clearRevealQueue();
+    resetText();
+    judgement.hidden = true;
     phaseLabel.textContent = '次の問題';
   });
   socket.on('nextQuestion', () => {
-    myItemEffects = { delayMs: 0, flip: false, flash: false, slow2x: false, fullText: '' };
+    judgement.hidden = true;
+    myItemEffects = {};
     applyItemVisuals();
     typedEl.textContent = '';
     caretEl.style.display = 'none';
-    clearRevealQueue();
+    resetText();
     phaseLabel.textContent = '待機中';
     renderItemsGrid();
   });
@@ -479,15 +555,20 @@
     hideAnswerBanner();
     hideAutoBanner();
   });
-  socket.on('judgement', ({ type }) => {
+  socket.on('judgement', ({ type, socketId, points }) => {
     hideAnswerBanner();
     hideAutoBanner();
-    if (type === 'correct') { flashColor('correct'); }
-    else { flashColor('wrong'); }
+    const player = lastState?.players.find(p => p.id === socketId);
+    const who = socketId === myPlayerId ? 'あなた' : player?.nickname || '回答者';
+    const correct = type === 'correct';
+    judgement.textContent = who + (correct ? '　正解' : '　不正解') +
+      (correct && Number.isFinite(points) ? `　${points >= 0 ? '+' : ''}${points} 点` : '');
+    judgement.dataset.kind = correct ? 'correct' : 'wrong';
+    judgement.hidden = false;
   });
   socket.on('roomClosed', () => {
-    alert('主催者が退室したため部屋が閉じられました。');
-    location.href = '/';
+    sessionStorage.removeItem(tokenKey);
+    backToEntry('部屋が終了しました。新しい部屋番号で参加できます。');
   });
 
   socket.on('autoAdvanceStart', ({ deadline }) => showAutoBanner(deadline));
@@ -496,52 +577,47 @@
   function hideExplanationBanner() {
     document.getElementById('explanation-banner').classList.remove('show');
   }
-  // 解説バナー（正解/不正解の判定後のみ）
-  socket.on('showExplanation', ({ answer, explanation }) => {
-    if (lastState && lastState.revealing) return;
-    if (titleActive) return;
-    const ans = (answer || '').trim();
-    const exp = (explanation || '').trim();
-    if (!ans && !exp) return;
-    document.getElementById('exp-answer').textContent = ans ? `正解: ${ans}` : '';
+  // 司会が公開した正解と解説を表示する。
+  function showExplanation({ answer, explanation }) {
+    const ans = String(answer || '').trim();
+    const exp = String(explanation || '').trim();
+    if (!ans && !exp) { hideExplanationBanner(); return; }
+    document.getElementById('exp-answer').textContent = ans;
     document.getElementById('exp-text').textContent = exp;
     document.getElementById('explanation-banner').classList.add('show');
-  });
+  }
+  socket.on('showExplanation', showExplanation);
   socket.on('hideExplanation', hideExplanationBanner);
 
-  // 結果発表
-  const resultsBackdrop = document.getElementById('results-backdrop');
-  const podiumEl = document.getElementById('podium');
-  const confettiEl = document.getElementById('confetti');
-  const resultsSuspense = document.getElementById('results-suspense');
-  const resultsTitle = document.getElementById('results-title');
-  let resultsAnimToken = 0;
-  socket.on('showResults', ({ players }) => {
-    animateResults(players);
-  });
-  socket.on('hideResults', () => {
-    resultsAnimToken++;
-    resultsBackdrop.classList.remove('open');
-    confettiEl.innerHTML = '';
-  });
-  socket.on('quizReplayed', () => {
-    resultsAnimToken++;
-    resultsBackdrop.classList.remove('open');
-    confettiEl.innerHTML = '';
-    typedEl.textContent = '';
-    caretEl.style.display = 'none';
-    phaseLabel.textContent = '待機中';
-    qIndexEl.textContent = '';
-    document.getElementById('explanation-banner').classList.remove('show');
-    hideAutoBanner();
-    if (lastState) {
-      lastState.askedIds = [];
-      lastState.askedIndices = [];
-      lastState.qNumber = 0;
-      lastState.players.forEach(p => { p.score = 0; });
-      meScore.textContent = '0';
-      renderScoreboard(lastState);
+  const viewResults = document.getElementById('view-results');
+  viewResults.addEventListener('click', () => resultsDialog.showModal());
+  function showResults(players) {
+    viewResults.hidden = false;
+    const sorted = rankPlayers(players);
+    const me = sorted.find(p => p.id === myPlayerId);
+    document.getElementById('my-result').textContent = me ? `あなたは${me.rank}位 · ${me.score}点` : '';
+    renderScores(document.getElementById('podium'), sorted);
+    if (!resultsShown) {
+      resultsDialog.showModal();
+      resultsShown = true;
     }
+  }
+  function closeResults() {
+    if (resultsDialog.open) resultsDialog.close();
+    resultsShown = false;
+    viewResults.hidden = true;
+  }
+  document.getElementById('close-results').addEventListener('click', () => resultsDialog.close());
+  socket.on('showResults', ({ players }) => showResults(players));
+  socket.on('hideResults', closeResults);
+  socket.on('quizReplayed', () => {
+    closeResults();
+    judgement.hidden = true;
+    resetText();
+    myItemEffects = {};
+    applyItemVisuals();
+    hideExplanationBanner();
+    hideAutoBanner();
   });
 
   // リアクション受信
@@ -557,19 +633,20 @@
     if (titleTimer1) clearTimeout(titleTimer1);
     if (titleTimer2) clearTimeout(titleTimer2);
     const n = (typeof qNumber === 'number' && qNumber > 0) ? qNumber : 1;
-    titleOverlay.textContent = `第${toFullWidth(n)}問`;
+    titleOverlay.textContent = `第${n}問`;
     titleOverlay.classList.remove('fading', 'show');
     void titleOverlay.offsetWidth;
     titleOverlay.classList.add('show');
     titleActive = true;
-    clearRevealQueue();
+    updateBuzzButton(lastState);
+
     titleTimer1 = setTimeout(() => titleOverlay.classList.add('fading'), 1450);
     titleTimer2 = setTimeout(() => {
       titleOverlay.classList.remove('show', 'fading');
       titleActive = false;
       if (typeof onDone === 'function') onDone();
       else {
-        startRevealReplayIfNeeded();
+        showAvailableText();
         caretEl.style.display = 'inline-block';
         if (lastState) updateBuzzButton(lastState);
       }
@@ -584,43 +661,69 @@
       if (state.missed && state.missed.includes(b.socketId)) li.classList.add('missed');
       li.innerHTML = `
         <span class="pos">${i + 1}</span>
-        <span class="nick">${escapeHtml(b.nickname)}${b.socketId === mySocketId ? '（あなた）' : ''}</span>
+        <span class="nick">${escapeHtml(b.nickname)}${b.socketId === myPlayerId ? '（あなた）' : ''}</span>
         <span class="time">${b.time.toFixed(2)} 秒</span>`;
       rankingList.appendChild(li);
     });
     if (!state.buzzes.length) {
-      rankingList.innerHTML = '<li style="grid-template-columns:1fr;color:var(--muted);">— まだ早押しはありません —</li>';
+      rankingList.innerHTML = '<li class="empty-row">まだ押した人はいません。</li>';
     }
   }
-  function renderScoreboard(state) {
-    scoreList.innerHTML = '';
-    if (!state.players.length) {
-      scoreList.innerHTML = '<li style="grid-template-columns:1fr;color:var(--muted);">— 参加者なし —</li>';
-      return;
-    }
-    const sorted = [...state.players].sort((a, b) => (b.score || 0) - (a.score || 0));
-    sorted.forEach((p, i) => {
-      const li = document.createElement('li');
-      li.innerHTML = `
-        <span class="pos">${i + 1}</span>
-        <span class="nick">${escapeHtml(p.nickname)}${p.id === mySocketId ? '（あなた）' : ''}</span>
-        <span class="score">${p.score || 0}</span>`;
-      scoreList.appendChild(li);
+  function rankPlayers(players) {
+    const sorted = [...players].sort((a, b) => b.score - a.score);
+    let rank = 0;
+    return sorted.map((p, i) => {
+      if (i === 0 || p.score !== sorted[i - 1].score) rank = i + 1;
+      return { ...p, rank };
     });
   }
+  function renderScores(list, players) {
+    const rows = players.map(p => {
+      const li = document.createElement('li');
+      li.innerHTML = `<span class="pos">${p.rank}位</span><span class="nick">${escapeHtml(p.nickname)}${p.id === myPlayerId ? '（あなた）' : ''}</span><span class="score">${p.score} 点</span>`;
+      return li;
+    });
+    list.replaceChildren(...rows);
+    if (!rows.length) list.innerHTML = '<li class="empty-row">参加者を待っています。</li>';
+  }
+  function renderScoreboard(state) {
+    renderScores(scoreList, rankPlayers(state.players));
+  }
   function updateBuzzButton(state) {
-    const alreadyBuzzed = state.buzzes.some(b => b.socketId === mySocketId);
-    // タイトル演出中はサーバが弾くので、視覚的にも押下不可にしておく
-    buzzBtn.disabled = alreadyBuzzed || titleActive;
+    const buzzes = state?.buzzes || [];
+    const index = buzzes.findIndex(b => b.socketId === myPlayerId);
+    const answered = state?.missed?.includes(myPlayerId);
+    const active = joined && socket.connected && state?.hostConnected && state.buzzOpen &&
+      !state.results && !state.questionSettled && !titleActive && index < 0 && !answered && buzzes.length < 5;
+    buzzBtn.disabled = !active || sentBuzz;
+    let status = '出題待ち';
+    let hint = '問題文が流れると押せます。';
+    if (!joined || !state) { status = '接続中'; hint = '部屋に接続しています。'; }
+    else if (!state.hostConnected) { status = '司会の接続待ち'; hint = '接続が戻るまでお待ちください。'; }
+    else if (state.results) { status = '結果発表'; hint = '今回のクイズは終了しました。'; }
+    else if (state.answeringId === myPlayerId) { status = 'あなたの番です'; hint = '声に出して答えてください。'; }
+    else if (answered || state.questionSettled) { status = '受付終了'; hint = '次の出題をお待ちください。'; }
+    else if (index >= 0) { status = `${index + 1}番目に受付`; hint = 'あなたの順番になったらお知らせします。'; }
+    else if (sentBuzz) { status = '送信中'; hint = '早押しの受付を確認しています。'; }
+    else if (active) {
+      status = '早押し受付中';
+      hint = state.answeringId ? '回答者の順番に並べます。' : '答えがわかったら押してください。';
+    } else if (buzzes.length >= 5) { status = '受付終了'; hint = '先着5人がそろいました。'; }
+    if (buzzStatus.textContent !== status) buzzStatus.textContent = status;
+    buzzInstruction.textContent = hint;
+    if (keyboardBuzz && state?.answeringId === myPlayerId && document.activeElement === document.body) {
+      buzzStatus.focus({ preventScroll: true });
+      keyboardBuzz = false;
+    }
   }
   function showAnswerBanner(socketId, deadline) {
     answerBanner.style.display = 'flex';
-    answerBanner.classList.toggle('you', socketId === mySocketId);
+    answerBanner.classList.toggle('you', socketId === myPlayerId);
     if (lastState) {
       const p = lastState.players.find(p => p.id === socketId);
       const b = lastState.buzzes.find(b => b.socketId === socketId);
       const name = (p && p.nickname) || (b && b.nickname) || '?';
-      whoEl.textContent = socketId === mySocketId ? `あなた（${name}）` : name;
+      whoEl.textContent = socketId === myPlayerId ? 'あなたの回答時間' : name + 'さんが回答中';
     }
     if (answerInterval) clearInterval(answerInterval);
     const update = () => {
@@ -664,108 +767,10 @@
       hideAutoBanner();
     }
   }
-  function flashColor(kind) {
-    flash.classList.remove('correct', 'wrong');
-    flash.classList.add(kind);
-    setTimeout(() => flash.classList.remove(kind), 700);
-  }
-
-  // ===== 表彰台 / 紙吹雪 =====
-  function renderPodium(players) {
-    podiumEl.innerHTML = '';
-    if (!players || players.length === 0) {
-      podiumEl.innerHTML = '<p class="muted-note">— 参加者がいません —</p>';
-      return;
-    }
-    const medals = ['🥇', '🥈', '🥉'];
-    const klass = ['gold', 'silver', 'bronze'];
-    players.forEach((p, i) => {
-      const row = document.createElement('div');
-      row.className = 'podium-row show ' + (klass[i] || '');
-      const medal = medals[i] || `${i + 1}`;
-      const meMark = p.id === mySocketId ? '（あなた）' : '';
-      row.innerHTML = `
-        <span class="medal">${medal}</span>
-        <span class="nick">${escapeHtml(p.nickname)}${meMark}</span>
-        <span class="pts">${p.score}<span style="font-size:14px;color:var(--muted);font-weight:600;"> pt</span></span>`;
-      podiumEl.appendChild(row);
-    });
-  }
-  // 結果発表アニメ（参加者画面・音は無し）
-  async function animateResults(players) {
-    const myToken = ++resultsAnimToken;
-    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-    const cancelled = () => myToken !== resultsAnimToken;
-    podiumEl.innerHTML = '';
-    resultsSuspense.classList.add('animating');
-    resultsTitle.classList.remove('shake');
-    resultsSuspense.innerHTML = '<span class="suspense-dots"><span></span><span></span><span></span></span>';
-    confettiEl.innerHTML = '';
-    resultsBackdrop.classList.add('open');
-
-    await sleep(3000);
-    if (cancelled()) return;
-
-    resultsSuspense.classList.remove('animating');
-    resultsSuspense.innerHTML = '<span class="reveal-text">発表！</span>';
-    resultsTitle.classList.add('shake');
-
-    await sleep(800);
-    if (cancelled()) return;
-
-    if (!players || players.length === 0) {
-      podiumEl.innerHTML = '<p class="muted-note">— 参加者がいません —</p>';
-    } else {
-      const medals = ['🥇', '🥈', '🥉'];
-      const klass = ['gold', 'silver', 'bronze'];
-      const rows = players.map((p, i) => {
-        const row = document.createElement('div');
-        row.className = 'podium-row ' + (klass[i] || '');
-        const medal = medals[i] || `${i + 1}`;
-        const meMark = p.id === mySocketId ? '（あなた）' : '';
-        row.innerHTML = `
-          <span class="medal">${medal}</span>
-          <span class="nick">${escapeHtml(p.nickname)}${meMark}</span>
-          <span class="pts">${p.score}<span style="font-size:14px;color:var(--muted);font-weight:600;"> pt</span></span>`;
-        podiumEl.appendChild(row);
-        return row;
-      });
-      for (let i = rows.length - 1; i >= 0; i--) {
-        if (cancelled()) return;
-        rows[i].classList.add('show');
-        await sleep(800);
-      }
-    }
-    if (cancelled()) return;
-
-    fireConfetti();
-    setTimeout(() => {
-      if (cancelled()) return;
-      resultsSuspense.innerHTML = '';
-    }, 2000);
-  }
-  function fireConfetti() {
-    confettiEl.innerHTML = '';
-    const colors = ['#ff8a1f', '#ffd23f', '#1bb05a', '#e4474a', '#3b82f6', '#a855f7'];
-    const count = 90;
-    for (let i = 0; i < count; i++) {
-      const s = document.createElement('span');
-      s.style.left = (Math.random() * 100) + 'vw';
-      s.style.background = colors[i % colors.length];
-      s.style.animationDuration = (2.5 + Math.random() * 2) + 's';
-      s.style.animationDelay = (Math.random() * 0.6) + 's';
-      s.style.transform = `rotate(${Math.random() * 360}deg)`;
-      s.style.width = (6 + Math.random() * 8) + 'px';
-      s.style.height = (10 + Math.random() * 10) + 'px';
-      confettiEl.appendChild(s);
-    }
-    setTimeout(() => { confettiEl.innerHTML = ''; }, 6000);
-  }
-
   // ===== リアクション =====
   const reactionLayer = document.getElementById('reaction-layer');
   function spawnReaction(emoji, nickname) {
-    if (!emoji) return;
+    if (!emoji || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const s = document.createElement('div');
     s.className = 'reaction-fly';
     s.textContent = emoji;
@@ -783,8 +788,5 @@
     return String(s == null ? '' : s)
       .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
       .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
-  }
-  function toFullWidth(n) {
-    return String(n).replace(/[0-9]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x30 + 0xFF10));
   }
 })();

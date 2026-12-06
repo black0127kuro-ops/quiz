@@ -1,130 +1,64 @@
 <!doctype html>
 <html lang="ja">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>早押しクイズ - 参加者</title>
-  <link rel="stylesheet" href="/style.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>回答席｜早押しクイズ</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/theme.css">
+  <link rel="stylesheet" href="/player.css">
 </head>
-<body class="compact-ui">
-  <div class="topbar">
-    <div class="title">早押しクイズ — 参加者</div>
-    <div class="room">
-      部屋 <b id="room-code">----</b> ・ <span id="me-nick">-</span>
-      <span class="me-score-wrap">・ あなたの得点 <b id="me-score" style="color:var(--good);">0</b></span>
-    </div>
-    <div class="actions">
-      <a href="/guide.html" class="btn ghost small" title="使い方">📖 使い方</a>
-      <button id="btn-home" class="btn ghost small" type="button">🏠 ホームへ戻る</button>
-    </div>
-  </div>
-
-  <div class="container">
-    <div class="stage" id="stage">
-      <div class="phase-label" id="phase-label">待機中</div>
-      <div class="q-index" id="q-index"></div>
-      <div class="text-wrap">
-        <span class="typed" id="typed"></span><span class="caret" id="caret" style="display:none;"></span>
-      </div>
-      <div class="title-overlay" id="title-overlay">第１問</div>
-    </div>
-
-    <div id="answer-banner" class="answer-banner" style="display:none;">
-      <div><span class="who" id="who">-</span> さんが回答中</div>
-      <div class="count" id="count">10.0</div>
-    </div>
-
-    <div id="auto-banner" class="answer-banner" style="display:none;background:linear-gradient(90deg,#fff3cd,#ffe2a3);">
-      <div>次の問題まで</div>
-      <div class="count" id="auto-count">30.0</div>
-    </div>
-
-    <div id="explanation-banner" class="explanation-banner">
-      <h4>正解 / 解説</h4>
-      <p class="answer-text" id="exp-answer"></p>
-      <p class="explanation-text" id="exp-text"></p>
-    </div>
-
-    <div class="player-main">
-      <div class="buzz-row" id="buzz-row">
-        <div class="buzz-side">
-          <div class="buzz-wrap">
-            <button id="buzz" class="buzz" aria-label="早押し">押</button>
-          </div>
-          <div class="kbd-hint">
-            スペースキーでも押せます
-            <div class="buzz-layout-controls">
-              <button id="btn-toggle-side" class="btn small ghost" type="button">⇄ 左右入れ替え</button>
-              <div class="buzz-skin-bar" id="buzz-skin-bar" role="group" aria-label="押ボタンのデザイン"></div>
-            </div>
-          </div>
+<body class="seat-page">
+  <a class="seat-skip" href="#seat">回答席へ</a>
+  <header class="site-header"><div class="site-header-inner">
+    <span class="brand"><span class="brand-mark" aria-hidden="true"></span>早押しクイズ</span>
+    <nav class="seat-nav" aria-label="部屋のメニュー"><a href="/guide.html" target="_blank" rel="noopener">使い方<span class="seat-sr">（新しいタブ）</span></a><button id="btn-home" type="button">退室</button></nav>
+  </div></header>
+  <main class="seat-frame" id="seat">
+    <header class="seat-heading"><h1>回答席</h1><div class="room-stamp">部屋番号 <b id="room-code">----</b></div></header>
+    <p id="connection" class="connection-note" role="status">部屋に接続しています。</p>
+    <div class="seat-grid" id="buzz-row">
+      <section class="question-column" aria-label="出題">
+        <div id="stage" class="question-board">
+          <div class="board-top"><span id="q-index">問題</span><span id="phase-label">待機中</span></div>
+          <p class="board-wait" id="board-wait">最初の問題を待っています。</p>
+          <div class="text-wrap"><span class="typed" id="typed"></span><span id="caret" class="board-caret" aria-hidden="true" style="display:none"></span></div>
+          <div class="seat-title-cue" id="title-overlay" aria-hidden="true"></div>
         </div>
-
-        <div class="side-panels">
-          <div class="ranking">
-            <h3>早押しランキング (上位5)</h3>
-            <ol id="ranking-list"></ol>
-          </div>
-
-          <div class="scoreboard" id="scoreboard">
-            <h3>スコア</h3>
-            <ol id="score-list"></ol>
-          </div>
-
-          <div class="panel item-feed-panel" id="item-feed-panel">
-            <h3>📢 お知らせ</h3>
-            <div id="item-feed-list" class="item-feed-list"></div>
-          </div>
-
-          <div class="panel items-player-panel" id="items-panel" style="display:none;">
-            <h3>お助けアイテム</h3>
-            <p class="muted-note compact-hint">タップで使用（多くは次の問題で発動）</p>
-            <div id="items-grid" class="items-grid"></div>
-            <p id="item-queue-hint" class="item-queue-hint"></p>
-          </div>
-
-          <div class="panel">
-            <h3>リアクション</h3>
-            <div class="reaction-bar" id="reaction-bar">
-              <button class="reaction-btn" data-emoji="👏" type="button">👏</button>
-              <button class="reaction-btn" data-emoji="🎉" type="button">🎉</button>
-              <button class="reaction-btn" data-emoji="😆" type="button">😆</button>
-              <button class="reaction-btn" data-emoji="😱" type="button">😱</button>
-              <button class="reaction-btn" data-emoji="🤔" type="button">🤔</button>
-              <button class="reaction-btn" data-emoji="💡" type="button">💡</button>
-              <button class="reaction-btn" data-emoji="🔥" type="button">🔥</button>
-              <button class="reaction-btn" data-emoji="💯" type="button">💯</button>
-            </div>
-          </div>
-        </div>
-      </div>
+        <div id="answer-banner" class="seat-timer" style="display:none"><span id="who"></span><span><b id="count">10.0</b> 秒</span></div>
+        <div id="auto-banner" class="seat-timer" style="display:none"><span>次の問題まで</span><span><b id="auto-count">30.0</b> 秒</span></div>
+        <p id="judge-note" class="judge-note" role="status" hidden></p>
+        <section id="explanation-banner" class="seat-explanation"><h2>正解と解説</h2><p id="exp-answer"></p><p id="exp-text"></p></section>
+      </section>
+      <section class="button-column" aria-labelledby="buzz-status">
+        <p class="participant-name"><span id="me-nick"></span><span class="me-score-wrap" hidden> · <b id="me-score">0</b> 点</span></p>
+        <h2 id="buzz-status" role="status" tabindex="-1">接続中</h2>
+        <div class="seat-hardware"><button id="buzz" class="buzz buzz--default" aria-label="早押し" type="button" disabled>押</button></div>
+        <p id="buzz-instruction">問題文が流れると押せます。</p>
+        <small class="shortcut-hint"><kbd>Space</kbd> でも早押しできます</small>
+      </section>
     </div>
-  </div>
-
-  <div id="flash" class="flash"></div>
-  <div id="reaction-layer" class="reaction-layer"></div>
-
-  <!-- 結果発表モーダル -->
-  <div id="results-backdrop" class="results-backdrop" role="dialog" aria-modal="true">
-    <div class="results-modal">
-      <h2 id="results-title">🏆 結果発表</h2>
-      <div id="results-suspense" class="results-suspense">
-        <span class="suspense-dots">
-          <span></span><span></span><span></span>
-        </span>
-      </div>
-      <div id="podium" class="podium"></div>
+    <button type="button" id="view-results" class="btn ghost" hidden>結果を見る</button>
+    <div class="seat-lower">
+      <section class="seat-list"><h2>早押し順 <small>先着5人</small></h2><ol id="ranking-list"></ol></section>
+      <section class="seat-list" id="scoreboard" hidden><h2>得点</h2><ol id="score-list"></ol></section>
     </div>
-  </div>
-  <div id="confetti" class="confetti"></div>
-
-  <footer class="site-footer">
-    <p class="site-footer-nav"><a href="/terms.html">利用規約</a></p>
-    <p class="site-footer-copy">早押しクイズ</p>
-  </footer>
-
-  <script src="/socket.io/socket.io.js"></script>
-  <script src="/items-catalog.js"></script>
-  <script src="/player.js"></script>
+    <section id="items-panel" class="seat-tools" style="display:none"><h2>お助けアイテム</h2><div id="items-grid" class="items-grid"></div><p id="item-queue-hint" class="item-queue-hint"></p><p id="item-message" role="status"></p></section>
+    <details class="seat-fold" id="item-feed-panel" hidden><summary>部屋のお知らせ</summary><div class="item-feed-list" id="item-feed-list"></div></details>
+    <details class="seat-fold"><summary>リアクション</summary><div id="reaction-bar" class="reaction-bar">
+      <button type="button" class="reaction-btn" data-emoji="👏" aria-label="拍手">👏</button><button type="button" class="reaction-btn" data-emoji="🎉" aria-label="お祝い">🎉</button>
+      <button type="button" class="reaction-btn" data-emoji="😆" aria-label="笑顔">😆</button><button type="button" class="reaction-btn" data-emoji="😱" aria-label="驚き">😱</button>
+      <button type="button" class="reaction-btn" data-emoji="🤔" aria-label="考え中">🤔</button><button type="button" class="reaction-btn" data-emoji="💡" aria-label="ひらめき">💡</button>
+      <button type="button" class="reaction-btn" data-emoji="🔥" aria-label="燃えている">🔥</button><button type="button" class="reaction-btn" data-emoji="💯" aria-label="満点">💯</button>
+    </div></details>
+    <details class="seat-fold"><summary>ボタンの設定</summary>
+      <p class="seat-setting-label">ボタンのデザイン</p><div class="buzz-skin-bar" id="buzz-skin-bar" role="group" aria-label="ボタンのデザイン"></div>
+      <button id="btn-toggle-side" class="btn ghost desktop-position" type="button" aria-pressed="false">ボタンを左に配置</button>
+    </details>
+  </main>
+  <dialog id="results-backdrop" class="seat-dialog" aria-labelledby="results-title"><h2 id="results-title">結果発表</h2><p id="my-result"></p><ol class="seat-results" id="podium"></ol><button id="close-results" class="btn ghost" type="button">回答席に戻る</button></dialog>
+  <dialog id="leave-dialog" class="seat-dialog" aria-labelledby="leave-title"><h2 id="leave-title">部屋から退室しますか？</h2><p>退室すると、この部屋での参加が終了します。</p><div class="seat-actions"><button id="stay" class="btn ghost" type="button" autofocus>回答席に戻る</button><button id="leave" class="btn" type="button">退室する</button></div></dialog>
+  <div id="reaction-layer" class="reaction-layer" aria-hidden="true"></div>
+  <script src="/socket.io/socket.io.js"></script><script src="/items-catalog.js"></script><script src="/player.js"></script>
 </body>
 </html>

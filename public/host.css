@@ -1,0 +1,90 @@
+.host-page { --hairline: #d1cfc2; color: var(--text); }
+.host-shell { width: min(1180px, 100%); margin: auto; padding-inline: clamp(16px, 4vw, 48px); }
+.host-page .topbar { display: block; padding: 0; border-bottom: 1px solid var(--hairline); background: var(--bg); box-shadow: none; }
+.header-inner, .host-head, .header-inner nav, .room-ticket, .host-utilities { display: flex; gap: 16px; align-items: center; }
+.header-inner { min-height: 66px; justify-content: space-between; }
+.header-inner nav a, .host-utilities button { font: inherit; font-size: 14px; color: var(--text); text-underline-offset: 4px; padding-block: 10px; }
+.host-skip { position: absolute; top: -100px; left: 12px; z-index: 20; }
+.host-skip:focus { top: 4px; background: var(--panel); padding: 12px; }
+.host-page [hidden] { display: none !important; }
+.host-head { justify-content: space-between; padding-block: clamp(20px,4vw,44px) 20px; border-bottom: 2px solid var(--text); }
+.host-head h1 { font: 700 clamp(32px,4vw,50px)/1.2 var(--font-title,serif); margin: 0; }
+.host-status { color: var(--muted); margin: 6px 0 0; font-size: 14px; }
+.room-ticket { display: grid; grid-template-columns: auto auto; align-content: center; column-gap: 14px; row-gap: 2px; font-size: 13px; color: var(--muted); }
+.room-ticket #room-code { grid-column: 2; grid-row: 1 / 3; font: 700 clamp(28px,4vw,46px)/1.1 ui-monospace,monospace; letter-spacing: .1em; color: var(--text); }
+.room-ticket #player-count { color: var(--text); }
+.host-live, .host-preparation { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(240px, .85fr); align-items: start; gap: clamp(20px, 3.5vw, 48px); padding-block: 24px; }
+.host-preparation { border-top: 1px solid var(--hairline); }
+.host-page h2, .host-roster h3 { font: 700 clamp(21px,2.3vw,28px)/1.35 var(--font-title,serif); margin: 0 0 12px; color: var(--text); }
+.host-page .stage { display: block; position: relative; border: 1px solid var(--hairline); border-radius: 4px; background: var(--panel); box-shadow: none; padding: 49px clamp(16px,2vw,28px) 20px; min-height: 152px; }
+.stage-prompt { color: var(--muted); font: 500 clamp(17px,2vw,22px)/1.6 var(--font); margin: 0; }
+.answer-key { margin-top: 8px; padding-block: 4px; border-bottom: 1px solid var(--hairline); font-size: 14px; }
+.answer-key summary { padding: 4px 0; cursor: pointer; }
+.answer-key p { margin: 4px 0; font-weight: 700; }
+.host-page .stage:focus { outline-offset: 2px; }
+.host-page .typed { font: 700 clamp(24px,2.8vw,33px)/1.6 var(--font-title,serif); }
+.host-page .stage .phase-label, .host-page .stage .q-index { font-size: 13px; }
+.host-page .stage .phase-label { color: var(--accent); }
+.host-page .answer-banner, .host-page .answer-banner.auto { margin: 0; background: #eeecdf; border: 1px solid var(--hairline); border-radius: 3px; color: var(--text); box-shadow: none; justify-content: space-between; padding: 12px 16px; }
+.host-page .answer-banner .count { font-variant-numeric: tabular-nums; font-size: 27px; color: var(--accent); }
+.host-page .answer-banner .count::after { content: ' 秒'; font-size: 14px; }
+.judgement, .question-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.judgement > button { flex: 1; }
+.question-controls > button { flex: 1 1 auto; }
+.host-page .btn { min-height: 42px; }
+.host-page .btn.small { min-height: 32px; }
+.host-page .btn:disabled { background: #e9e7df; color: #69695e; border: 1px solid var(--hairline); box-shadow: none; opacity: 1; }
+.host-page .host-roster { border-top: 2px solid var(--text); }
+.host-page .ranking, .host-page .scoreboard, .host-page .question-library { background: transparent; box-shadow: none; border: 0; border-radius: 0; margin: 0; padding: 0; }
+.host-page .ranking, .host-page .scoreboard { padding-block: 11px; }
+.host-page .scoreboard { border-top: 1px solid var(--hairline); }
+.host-page .ranking h3, .host-page .scoreboard h3 { font: 700 18px/1.4 var(--font-title,serif); color: var(--text); margin-bottom: 5px; }
+.host-page .scoreboard ol, .host-page .ranking ol { max-height: 220px; overflow: auto; }
+.host-page .scoreboard li, .host-page .ranking li { background: transparent; border: 0; border-bottom: 1px solid var(--hairline); border-radius: 0; }
+.host-page .question-library .row .btn { flex: 0 1 auto; }
+.host-page .q-list { max-height: 330px; }
+.host-page .q-item { display: grid; grid-template-columns: minmax(22px,auto) minmax(0,1fr) auto; border-radius: 3px; background: var(--panel); }
+.host-page .q-item.current { border-color: var(--accent); background: #f4eee0; }
+.host-page .q-item .ctrls { max-width: 220px; }
+.host-page .q-item .ctrls button { padding-inline: 8px; }
+.host-page .q-item .ctrls [data-act=del] { color: var(--bad); background: transparent; border-color: transparent; }
+.host-page .q-item .pts-inline { display: inline-flex; margin: 0; white-space: nowrap; }
+.host-page .q-item .num { align-self: start; }
+.host-page .q-item .btn.small { border-radius: 4px; }
+.host-page #prepare-first { display: inline-flex; align-items: center; font: 700 15px var(--font); min-height: 38px; margin-top: 5px; padding: 0; background: transparent; border: 0; color: var(--link); text-decoration: underline; text-underline-offset: 4px; }
+.host-page .q-item .body { min-width: 0; overflow-wrap: anywhere; }
+.host-page .question-library .section-h { margin-top: 18px; }
+.host-page .btn.good:not(:disabled) { color: white; background: #33604a; }
+.host-page .btn.danger:not(:disabled) { color: white; background: #96372c; }
+.host-options details { border-top: 1px solid var(--hairline); padding: 0 0 4px; min-width: 0; }
+.host-options summary { cursor: pointer; font-size: 15px; font-weight: 700; padding: 12px 0; }
+.host-options .speed-row { margin-block: 8px; }
+.host-options output { white-space: nowrap; font-size: 13px; }
+.host-options .items-config { max-height: 320px; overflow: auto; }
+.host-utilities { flex-wrap: wrap; border-top: 1px solid var(--hairline); }
+.host-utilities button { border: 0; background: none; text-decoration: underline; cursor: pointer; }
+.host-utilities #btn-home { color: var(--accent); }
+.host-page .modal, .host-page .results-modal { border-radius: 5px; background: var(--panel); border: 1px solid var(--hairline); max-height: 85dvh; overflow: auto; }
+.host-page .modal-backdrop.open, .host-page .results-backdrop.open { display: flex; }
+.host-page dialog.modal-backdrop, .host-page dialog.results-backdrop { color: var(--text); width: fit-content; max-width: calc(100% - 24px); height: fit-content; max-height: 92dvh; padding: 0; border: 0; background: transparent; margin: auto; }
+.host-page dialog .modal { width: min(660px, calc(100vw - 32px)); }
+.host-page dialog .results-modal { width: min(540px, calc(100vw - 32px)); }
+.host-page dialog::backdrop { background: rgba(32,33,27,.56); }
+.host-page .tab { font: inherit; cursor: pointer; padding: 8px 12px; }
+.host-page .podium-row { display: grid; grid-template-columns: 45px minmax(0,1fr) auto; background: transparent; color: var(--text); border: 0; border-bottom: 1px solid var(--hairline); border-radius: 0; }
+.host-page .podium-row .medal { font-size: 18px; }
+.host-page .podium-row .nick { overflow-wrap: anywhere; }
+.host-page .sound-grid .panel { box-shadow: none; border: 1px solid var(--hairline); }
+@media(max-width:800px) {
+  .host-live, .host-preparation { grid-template-columns: 1fr; }
+  .host-live { gap: 18px; }
+  .header-inner { min-height: 57px; gap: 8px; }
+  .host-page .brand { font-size: 18px; }
+  .header-inner nav { gap: 8px; }
+  .header-inner nav a { font-size: 12px; }
+}
+@media(max-width:480px) {
+  .room-ticket { gap: 2px 7px; }
+  .host-page .q-item { grid-template-columns: auto minmax(0,1fr); }
+  .host-page .q-item .ctrls { grid-column: 2; justify-content: start; max-width: 100%; display: flex; flex-wrap: wrap; }
+}

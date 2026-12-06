@@ -32,4 +32,38 @@
   use.addEventListener('click', () => replay('use'));
   effect.addEventListener('click', () => replay(effectPhase()));
   selectItem();
+
+  async function loadSpotPractice() {
+    const feedback = document.getElementById('spot-feedback');
+    const reset = document.getElementById('spot-reset');
+    try {
+      const response = await fetch('/examples/answer-formats.json');
+      if (!response.ok) throw new Error();
+      const { questions } = await response.json();
+      const question = questions.find(q => q.format?.type === 'point');
+      const prompt = { ...QuizAnswerFormats.publicFormat(question), image: '/examples/harbor.webp' };
+      let attempt = 1;
+      const board = QuizAnswerBoard.mount(document.getElementById('practice-spots'), value => {
+        const correct = QuizAnswerFormats.grade(question, value);
+        if (correct) {
+          board.update(prompt, 1, null, QuizAnswerFormats.solution(question));
+          feedback.textContent = '3か所とも正解です。' + question.explanation;
+          reset.hidden = false;
+        } else {
+          feedback.textContent = '惜しい！ 絵をもう一度見比べて、3か所を選び直してください。';
+          board.update(prompt, 1, ++attempt);
+        }
+      });
+      reset.addEventListener('click', () => {
+        reset.hidden = true;
+        feedback.textContent = '';
+        board.update(prompt, 1, ++attempt);
+        board.focus();
+      });
+      board.update(prompt, 1, attempt);
+    } catch {
+      feedback.textContent = '練習問題を読み込めませんでした。ページを再読み込みしてください。';
+    }
+  }
+  loadSpotPractice();
 })();

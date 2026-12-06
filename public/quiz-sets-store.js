@@ -6,6 +6,7 @@
   const STORAGE_KEY = 'quizHpSets_v1';
   const MAX_SETS = 50;
   const MAX_QUESTIONS_PER_SET = 200;
+  const formats = global.QuizAnswerFormats;
 
   function loadAll(forWrite = false) {
     try {
@@ -32,6 +33,7 @@
       id: (q && typeof q.id === 'string' && q.id) ? q.id : ('q' + Math.random().toString(36).slice(2, 10)),
       text: String((q && q.text) || '').slice(0, 2000),
       answer: String((q && q.answer) || '').slice(0, 500),
+      format: formats.normalizeFormat(q?.format),
       explanation: String((q && q.explanation) || '').slice(0, 2000),
       points: Number.isFinite(ptsRaw) ? Math.max(-99, Math.min(999, Math.round(ptsRaw))) : 1
     };
@@ -60,7 +62,11 @@
             !Number.isInteger(Number(q.points)) || Number(q.points) < -99 || Number(q.points) > 999))) {
         throw new Error('第' + (i + 1) + '問の形式・長さ・配点を確認してください。');
       }
+      const detail = formats.draftError(q.format);
+      if (detail) throw new Error('第' + (i + 1) + '問　' + detail);
     });
+    const problem = formats.setSizeError(questions);
+    if (problem) throw new Error(problem);
     return normalizeQuestions(questions);
   }
 
@@ -136,12 +142,8 @@
     if (!s) return null;
     return {
       name: s.name,
-      questions: s.questions.map(q => ({
-        text: q.text,
-        answer: q.answer,
-        explanation: q.explanation,
-        points: q.points
-      }))
+      questions: s.questions.map(({ text, answer, explanation, points, format }) =>
+        ({ text, answer, explanation, points, ...(format.type === 'oral' ? {} : { format }) }))
     };
   }
 

@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/theme.css">
   <link rel="stylesheet" href="/player.css">
   <link rel="stylesheet" href="/item-motion.css">
+  <link rel="stylesheet" href="/answer-board.css">
 </head>
 <body class="seat-page">
   <a class="seat-skip" href="#seat">回答席へ</a>
@@ -41,6 +42,7 @@
         <p id="buzz-instruction">問題文が流れると押せます。</p>
         <small class="shortcut-hint"><kbd>Space</kbd> でも早押しできます</small>
       </section>
+      <section id="answer-board" class="answer-board" hidden></section>
     </div>
     <button type="button" id="view-results" class="btn ghost" hidden>結果を見る</button>
     <div class="seat-lower">
@@ -68,6 +70,7 @@
   <div id="reaction-layer" class="reaction-layer" aria-hidden="true"></div>
   <script src="/socket.io/socket.io.js"></script>
   <script src="/items-catalog.js"></script><script src="/item-art.js"></script><script src="/item-motion.js"></script>
+  <script src="/answer-board.js"></script>
   <script src="/player.js"></script>
 </body>
 </html>

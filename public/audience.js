@@ -3,6 +3,7 @@
   const el = id => document.getElementById(id);
   const socket = io({ autoConnect: false });
   const motion = window.QuizItemMotion.mount(document.querySelector('[data-item-motion]'));
+  const answerBoard = window.QuizAnswerBoard.mount(el('answer-board'));
   const normalizeCode = value => value.normalize('NFKC').trim();
   let code = normalizeCode(new URLSearchParams(location.search).get('code') || '');
   let state = null;
@@ -16,6 +17,7 @@
   }
   function showEntry(message, focus = true) {
     motion.clear();
+    answerBoard.update(null, 0, null, null);
     joined = false;
     state = null;
     shownCharacters = 0;
@@ -176,6 +178,7 @@
   socket.on('state', s => {
     if (!joined || s.code !== code) return;
     state = s;
+    answerBoard.update(s.questionActive && !s.results ? s.answerFormat : null, s.qNumber, null, s.questionSettled ? s.explanation : null);
     motion.setEnabled(s.itemsEnabled && s.hostConnected !== false && !s.results);
     notice(s.hostConnected === false ? '司会の再接続を待っています。' : '');
     el('q-index').textContent = s.questionActive && s.qNumber ? '第' + s.qNumber + '問' : s.qNumber ? '次の問題' : '問題';

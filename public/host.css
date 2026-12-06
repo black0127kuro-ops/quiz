@@ -55,6 +55,7 @@
 .host-page #prepare-first { display: inline-flex; align-items: center; font: 700 15px var(--font); min-height: 38px; margin-top: 5px; padding: 0; background: transparent; border: 0; color: var(--link); text-decoration: underline; text-underline-offset: 4px; }
 .host-page .q-item .body { min-width: 0; overflow-wrap: anywhere; }
 .host-page .question-library .section-h { margin-top: 18px; }
+.host-page .question-library { min-width: 0; }
 .host-page .btn.good:not(:disabled) { color: white; background: #33604a; }
 .host-page .btn.danger:not(:disabled) { color: white; background: #96372c; }
 .host-options details { border-top: 1px solid var(--hairline); padding: 0 0 4px; min-width: 0; }
@@ -76,8 +77,50 @@
 .host-page .podium-row .medal { font-size: 18px; }
 .host-page .podium-row .nick { overflow-wrap: anywhere; }
 .host-page .sound-grid .panel { box-shadow: none; border: 1px solid var(--hairline); }
+.host-page .format-fields { min-width: 0; margin: 14px 0; padding: 10px 14px 14px; border: 1px solid var(--hairline); border-radius: 4px; background: var(--panel); }
+.host-page .format-fields legend { padding-inline: 5px; font-weight: 700; font-size: 15px; }
+.host-page .field-hint, .host-page .edit-readiness { margin: 4px 0 8px; font-size: 13px; line-height: 1.55; color: var(--muted); }
+.host-page .field-hint:empty { margin: 0; }
+.host-page .edit-readiness { padding: 6px 10px; border-inline-start: 3px solid var(--accent); color: var(--link); }
+.host-page #edit-type { width: auto; min-width: min(100%, 200px); }
+.host-page #edit-variants { display: block; resize: vertical; }
+.host-page .choice-row { display: grid; grid-template-columns: 25px 1.2em minmax(0,1fr) auto; gap: 6px; align-items: center; margin-block: 6px; }
+.host-page .choice-row label { margin: 0; font: 600 15px var(--font-number); }
+.host-page .choice-row input[type=radio], .host-page .boolean-options input { width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; }
+.host-page .choice-row input[type=text] { padding: 7px 10px; min-width: 0; }
+.host-page .choice-remove { border: 0; padding: 8px 4px; color: var(--link); background: transparent; font-size: 13px; text-decoration: underline; }
+.host-page .choice-remove:disabled { color: var(--muted); opacity: .55; text-decoration: none; }
+.host-page #add-option { margin-top: 5px; }
+.host-page .boolean-options { display: flex; gap: 8px 20px; flex-wrap: wrap; }
+.host-page .boolean-options label { display: inline-flex; align-items: center; gap: 6px; margin: 2px 0; color: var(--text); cursor: pointer; }
+.host-page #point-file { max-width: 100%; }
+.host-page .point-compare { margin: 8px 0 12px; padding-block: 6px; border-block: 1px solid var(--hairline); }
+.host-page .point-compare summary { padding-block: 4px; cursor: pointer; font-weight: 600; font-size: 14px; }
+.host-page .compare-files, .host-page .point-rules { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.host-page .compare-files input { display: block; margin-block: 4px 9px; max-width: 100%; }
+.host-page .point-rules input, .host-page .point-rules select, .host-page .target-toolbar select { margin-top: 4px; }
+.host-page .target-toolbar { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; margin-block: 12px; }
+.host-page .target-toolbar label { margin: 0; }
+.host-page .point-frame { margin: 6px 0; text-align: center; line-height: 0; background: var(--bg-2); }
+.host-page .point-surface, .host-page .point-key-surface { position: relative; display: inline-block; max-width: 100%; overflow: hidden; vertical-align: middle; padding: 0; border: 0; border-radius: 0; line-height: 0; background: transparent; cursor: crosshair; }
+.host-page .point-key-surface { cursor: default; }
+.host-page .point-frame img { display: inline-block; max-width: 100%; max-height: min(340px, 60vh); width: auto; height: auto; vertical-align: middle; }
+.host-page .point-marker { position: absolute; transform: translate(-50%, -50%); border: 2px solid var(--accent); border-radius: 50%; box-shadow: 0 0 0 1px #fff, inset 0 0 0 1px #fff; background: #aa39242e; pointer-events: none; }
+.host-page .point-marker::before, .host-page .point-marker::after { content: ''; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: var(--accent); box-shadow: 0 0 0 1px #fff; }
+.host-page .point-marker::before { width: 11px; height: 2px; }
+.host-page .point-marker::after { width: 2px; height: 11px; }
+.host-page .point-marker.inactive { background: #28374622; border-color: #283746; }
+.host-page .point-marker.inactive::after, .host-page .point-marker.inactive::before { background: #283746; }
+.host-page .point-marker-number { position: absolute; top: 0; left: 50%; transform: translate(-50%, -45%); border-radius: 3px; color: #fff; background: var(--accent); padding: 0 3px; font: bold 11px/1.15 var(--font-number); }
+.host-page .point-marker.inactive .point-marker-number { background: #283746; }
+.host-page .point-coordinates { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
+.host-page .point-coordinates label { margin: 4px 0; }
+.host-page .point-coordinates input { margin-top: 4px; min-width: 0; }
+.host-page .live-format { padding-block: 6px; border-bottom: 1px solid var(--hairline); }
+.host-page .live-format p { margin: 0; font-size: 13px; color: var(--muted); }
+.host-page .live-format ol { margin: 6px 0; padding-inline-start: 1.7em; }
 @media(max-width:800px) {
-  .host-live, .host-preparation { grid-template-columns: 1fr; }
+  .host-live, .host-preparation { grid-template-columns: minmax(0,1fr); }
   .host-live { gap: 18px; }
   .header-inner { min-height: 57px; gap: 8px; }
   .host-page .brand { font-size: 18px; }

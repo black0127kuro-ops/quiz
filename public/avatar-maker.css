@@ -64,23 +64,45 @@ html:has(#avatar-maker[open]) { overflow: hidden; scrollbar-gutter: stable; }
 #avatar-maker .av-tools button:enabled:hover { background: #ffffff35; }
 #avatar-maker .av-tools button:disabled { opacity: .48; }
 .av-parts { min-width: 0; }
-.av-tabs { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 2px solid #e1e6f3; margin-bottom: 18px; }
+.av-tabs { display: grid; grid-template-columns: repeat(5, 1fr); border-bottom: 2px solid #e1e6f3; margin-bottom: 14px; }
 #avatar-maker .av-tabs button { font-size: 16px; color: var(--muted); border-bottom: 3px solid transparent; margin-bottom: -2px; min-height: 46px; }
 #avatar-maker .av-tabs button[aria-selected=true] { color: var(--accent); border-color: currentColor; }
-#av-grid { display: grid; gap: 12px 8px; grid-template-columns: repeat(5, minmax(0,1fr)); }
-#av-grid[data-category="1"] { grid-template-columns: repeat(3,minmax(0,1fr)); }
-#av-grid:is([data-category="2"],[data-category="3"]) { grid-template-columns: repeat(4,minmax(0,1fr)); }
-#avatar-maker #av-grid button {
+.av-subnav, #av-groups { display: flex; align-items: center; gap: 6px; }
+.av-subnav:has(#av-groups:not([hidden])) { margin-bottom: 14px; }
+#av-groups { flex: 1; }
+#avatar-maker #av-groups button {
+  min-height: 37px; padding: 5px 12px; background: #f1f4fb; color: #3d4e73;
+  border: 1px solid transparent; border-radius: 22px; white-space: nowrap;
+}
+#avatar-maker #av-groups button[aria-pressed=true] { color: #fff; background: #233874; }
+#avatar-maker #av-remove-extra { color: var(--link); min-height: 36px; font-size: 13px; text-decoration: underline; text-underline-offset: .22em; }
+#avatar-maker #av-remove-extra:disabled { visibility: hidden; }
+#av-panel { min-height: 269px; }
+#av-grid, #av-patterns { display: grid; gap: 12px 8px; grid-template-columns: repeat(5, minmax(0,1fr)); }
+#av-grid[data-columns="3"] { grid-template-columns: repeat(6,minmax(0,1fr)); }
+#av-grid[data-columns="3"] > button { grid-column: span 2; }
+/* Centre the pair on the second row of the robot selection. */
+#av-grid[data-columns="3"] > button:nth-child(4):nth-last-child(2) { grid-column: 2 / span 2; }
+#av-grid[data-columns="3"]:has(> :last-child:nth-child(3)) { min-height: 180px; align-content: center; }
+#av-grid[data-columns="3"]:has(> :last-child:nth-child(3)) .avatar-badge { max-width: min(20vw,98px); }
+#av-grid[data-columns="4"] { grid-template-columns: repeat(4,minmax(0,1fr)); }
+#av-grid[data-columns="6"], #av-patterns { grid-template-columns: repeat(6,minmax(0,1fr)); gap: 7px; }
+#avatar-maker #av-panel button[data-choice] {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
   width: 100%; min-width: 0; padding: 8px 3px 6px; border: 1px solid var(--border);
   font-size: 12px; border-radius: 13px; min-height: 103px; color: #223053;
 }
+#av-panel[data-slot="4"] .avatar-badge, #av-panel[data-slot="1"] .avatar-badge { max-width: 78px; }
+#avatar-maker #av-panel:is([data-slot="1"],[data-slot="4"]) #av-grid button { min-height: 128px; }
 #av-grid .avatar-badge, #av-grid i { max-width: 65px; aspect-ratio: 1; height: auto; width: 95%; }
-#av-grid i { border-radius: 50%; display: block; box-shadow: inset 0 -4px 0 #18234f21; max-width: 49px; }
-#avatar-maker #av-grid button[aria-pressed=true] {
+#av-grid i { border-radius: 50%; display: block; box-shadow: inset 0 -4px 0 #18234f21; }
+#av-grid i, #av-patterns .av-pattern { width: 84%; aspect-ratio: 1; max-width: 42px; }
+.av-patterns h3 { font-size: 14px; margin: 11px 0 7px; }
+#avatar-maker #av-panel[data-slot="3"] button[data-choice] { font-size: 11px; min-height: 0; padding: 6px 1px; gap: 3px; }
+#avatar-maker #av-panel button[data-choice][aria-pressed=true] {
   position: relative; background: #edf1ff; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); color: #223abe;
 }
-#av-grid button[aria-pressed=true]::after {
+#av-panel button[data-choice][aria-pressed=true]::after {
   content: ""; position: absolute; top: 3px; right: 3px; width: 15px; height: 15px; border-radius: 50%;
   background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M4 9l3 3 7-7' stroke='white' stroke-width='2.2' fill='none'/%3E%3C/svg%3E") center / contain;
 }
@@ -88,7 +110,8 @@ html:has(#avatar-maker[open]) { overflow: hidden; scrollbar-gutter: stable; }
 #av-error:empty { display: none; }
 .av-sr { position: absolute; height: 1px; width: 1px; overflow: hidden; clip-path: inset(50%); }
 .av-actions { padding: 20px 26px 24px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-#avatar-maker #av-clear { min-height: 44px; color: var(--muted); font-size: 14px; text-decoration: underline; text-underline-offset: .24em; }
+#avatar-maker #av-clear { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; color: var(--muted); font-size: 14px; }
+#av-clear > span:last-child { text-decoration: underline; text-underline-offset: .24em; }
 #avatar-maker #av-confirm {
   margin-left: auto; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   background: var(--accent); box-shadow: 0 3px 0 #1a309a; color: white; font-size: 16px;
@@ -99,7 +122,7 @@ html:has(#avatar-maker[open]) { overflow: hidden; scrollbar-gutter: stable; }
 #avatar-maker[aria-busy] button { pointer-events: none; }
 #avatar-maker[aria-busy] .av-actions { opacity: .62; }
 @media (hover:hover) {
-  #avatar-maker #av-grid button:hover, #avatar-maker .av-tabs button:hover { border-color: var(--accent); }
+  #avatar-maker #av-panel button[data-choice]:hover, #avatar-maker #av-groups button:hover, #avatar-maker .av-tabs button:hover { border-color: var(--accent); }
   #avatar-maker #av-confirm:hover { background: #283fbe; }
 }
 @media (max-width: 780px), (max-height: 490px) {
@@ -113,15 +136,27 @@ html:has(#avatar-maker[open]) { overflow: hidden; scrollbar-gutter: stable; }
   #av-name { font-size: 16px; margin-bottom: 5px; }
   .av-tools { max-width: 315px; }
   #avatar-maker .av-tools button { min-height: 39px; }
-  .av-tabs { margin-bottom: 12px; }
-  #avatar-maker .av-tabs button { font-size: 15px; min-height: 43px; }
+  .av-tabs { margin-bottom: 10px; }
+  #avatar-maker .av-tabs button { font-size: clamp(13px, 3.75vw, 15px); min-height: 43px; }
+  #av-panel { min-height: clamp(210px, 59vw, 243px); }
+  .av-subnav:has(#av-groups:not([hidden])) { margin-bottom: 9px; }
+  #avatar-maker #av-groups button { padding: 4px 5px; font-size: clamp(11px, 3.35vw, 14px); flex: 1; }
+  #av-groups { gap: 4px; }
+  #avatar-maker #av-remove-extra { font-size: 12px; }
   #av-grid { gap: 7px 5px; }
-  #avatar-maker #av-grid button { font-size: clamp(10px, 2.9vw, 12px); min-height: 0; padding: 6px 2px; gap: 4px; border-radius: 10px; }
-  #av-grid .avatar-badge { max-width: min(15vw, 56px); }
-  #av-grid i { max-width: min(12vw, 48px); }
+  #avatar-maker #av-panel button[data-choice] { font-size: clamp(10px, 2.9vw, 12px); min-height: 0; padding: 6px 2px; gap: 4px; border-radius: 10px; }
+  #av-grid .avatar-badge { max-width: min(14.5vw, 56px); }
+  #av-panel[data-slot="1"] .avatar-badge, #av-panel[data-slot="4"] .avatar-badge { max-width: 66px; }
+  #avatar-maker #av-panel:is([data-slot="1"],[data-slot="4"]) #av-grid button { min-height: min(27vw, 112px); }
+  #av-grid[data-columns="6"], #av-patterns { gap: 5px; }
+  #avatar-maker #av-panel[data-slot="3"] button[data-choice] { padding: 4px 1px; font-size: 10px; }
+  #av-grid i, #av-patterns .av-pattern { max-width: 34px; }
+  .av-patterns h3 { font-size: 12px; margin: 7px 0 3px; }
+  #av-panel button[data-choice][aria-pressed=true]::after { top: 2px; right: 2px; width: 13px; height: 13px; }
   .av-actions { padding: 16px 15px 18px; gap: 8px; }
-  #avatar-maker #av-clear { white-space: nowrap; font-size: 13px; }
-  #avatar-maker #av-confirm { width: 57%; flex: 1 1 auto; max-width: 100%; }
+  #avatar-maker #av-clear { white-space: nowrap; font-size: clamp(11px,3.3vw,13px); gap: 4px; }
+  #av-clear .avatar-badge { --avatar-size: 22px; }
+  #avatar-maker #av-confirm { width: auto; flex: 1; font-size: clamp(14px,4vw,16px); gap: 4px; }
   #av-error { font-size: 13px; padding: 0 14px; }
 }
 @media (max-height: 600px) and (min-width: 560px) and (max-width: 780px), (max-height: 490px) and (min-width: 560px) {
@@ -129,11 +164,46 @@ html:has(#avatar-maker[open]) { overflow: hidden; scrollbar-gutter: stable; }
   .av-body { display: grid; grid-template-columns: 218px minmax(0,1fr); gap: 12px; }
   .av-tools .av-line:not(#av-undo *) { display: none; }
 }
+@media (max-width: 780px) and (min-height: 636px) and (max-height: 680px) {
+  .av-header { padding-block: 2px; }
+  .av-orbit { width: 88px; }
+  .av-actions { padding-block: 8px 12px; }
+}
 @media (max-width: 780px) and (max-height: 635px), (max-height: 490px) {
   #av-name { display: none; }
+  #av-panel { min-height: 196px; }
+  #av-grid[data-columns="3"]:has(> :last-child:nth-child(3)) { min-height: 138px; }
+  #avatar-maker #av-panel:is([data-slot="1"],[data-slot="4"]) #av-grid button { min-height: 0; }
   .av-tools { margin-top: 7px; }
-  #av-grid .avatar-badge, #av-grid i { max-width: 44px; }
+  #av-panel #av-grid .avatar-badge { max-width: 41px; }
+  #av-panel #av-grid i, #av-patterns .av-pattern { max-width: 25px; }
+  #avatar-maker #av-groups button { min-height: 32px; }
   .av-actions { padding-block: 10px 13px; }
+}
+@media (max-height: 580px) and (max-width: 559px) {
+  .av-orbit { width: 78px; }
+}
+@media (max-width: 355px) {
+  #av-clear .avatar-badge { display: none; }
+  #av-grid[data-columns="6"], #av-patterns { gap: 3px; }
+  #av-panel[data-slot="3"] button span { letter-spacing: -.055em; }
+}
+@media (max-height: 410px) {
+  #av-panel { min-height: 181px; }
+  .av-header { padding-block: 0; }
+  .av-tabs { margin-bottom: 5px; }
+  #avatar-maker .av-tabs button { min-height: 36px; }
+  #avatar-maker #av-panel button[data-choice] { padding-block: 3px; gap: 2px; }
+  .av-actions { padding-block: 6px 10px; }
+  #avatar-maker #av-confirm { min-height: 40px; }
+}
+@media (max-height: 355px) and (min-width: 560px) {
+  #avatar-maker { max-height: 99dvh; }
+  #avatar-maker #av-close { height: 33px; }
+  #av-panel { min-height: 174px; }
+  #av-panel #av-grid .avatar-badge { max-width: 36px; }
+  #av-panel #av-grid i, #av-patterns .av-pattern { max-width: 21px; }
+  .av-actions { padding-block: 3px 6px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   #avatar-maker[open] { animation: av-enter .2s cubic-bezier(.2,.8,.28,1.14); }

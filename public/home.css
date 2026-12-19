@@ -70,7 +70,7 @@
 .practice-head h2 span { color: var(--signal); }
 #practice-feedback { margin: 5cqw 12px 0; text-shadow: 0 1px 3px #101e6099; color: white; font-size: clamp(15px,3.55cqw,21px); font-weight: 700; line-height: 1.55; }
 .practice-deck { position: relative; flex: 1; min-height: 52cqw; }
-.studio-host { width: 58%; position: absolute; bottom: -1.5%; left: -1%; pointer-events: none; }
+.studio-host { width: 54%; position: absolute; bottom: -1.5%; left: 0; pointer-events: none; }
 #practice-buzz {
   position: absolute; width: 60%; aspect-ratio: 320/250; bottom: 1.8%; right: 2.7%; padding: 0;
   background: none; border: none; border-radius: 50%; user-select: none; touch-action: manipulation;

@@ -1,4 +1,4 @@
-// Only four local palette indices travel with a seat. No user-supplied markup.
+// Only the selected part indices travel with a seat. No user-supplied markup.
 window.QuizAvatar = (() => {
   const art = window.QuizAvatarArt;
   const pictures = new Map();

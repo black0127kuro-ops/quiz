@@ -3,6 +3,28 @@ window.QuizAvatarMaker = (() => {
   'use strict';
   const art = window.QuizAvatarArt;
   const key = 'hayaoshia:avatar';
+  // New parts use one base-36 character apiece. Keep old designs byte-for-byte.
+  const part = (code, slot) => parseInt(code[slot] || '0', 36);
+  const compact = code => code.endsWith('00') && art.valid(code.slice(0, 4)) ? code.slice(0, 4) : code;
+  function replacePart(code, slot, index) {
+    const full = code.padEnd(6, '0');
+    return compact(full.slice(0, slot) + index.toString(36) + full.slice(slot + 1));
+  }
+  const categories = [
+    { slot: 0, name: 'キャラ', groups: [
+      ['動物', [0, 1, 2, 3, 4, 7, 10, 11, 12, 13]],
+      ['水辺', [5, 8, 9, 14, 15, 19]],
+      ['ロボット', [6, 20, 21, 22, 23]],
+      ['空想・恐竜', [16, 17, 18]]
+    ] },
+    { slot: 4, name: '体の色' },
+    { slot: 1, name: '表情' },
+    { slot: 2, name: '飾り', groups: [
+      ['帽子・王冠', [0, 1, 3, 5, 8, 12, 13, 15]],
+      ['小物・メカ', [2, 4, 6, 7, 9, 10, 11, 14]]
+    ] },
+    { slot: 3, name: '背景' }
+  ];
   function read() {
     try {
       const value = localStorage.getItem(key);
@@ -36,7 +58,7 @@ window.QuizAvatarMaker = (() => {
     const file = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
     if (!file) throw new Error('PNG');
     const link = document.createElement('a');
-    link.download = 'ハヤオシア-' + art.faces[Number(code[0])] + '-' + code + '.png';
+    link.download = 'ハヤオシア-' + art.faces[part(code, 0)] + '-' + code + '.png';
     link.href = URL.createObjectURL(file);
     document.body.append(link);
     link.click();
@@ -49,9 +71,14 @@ window.QuizAvatarMaker = (() => {
     let current = '', draft = '', interrupted = '', pending = false, category = 0;
     let dialog, portrait, tabs, grid, error, commit, reset, undo, caption, announce;
     const history = [];
-    const sets = [art.faces, art.expressions, art.extras, art.colors.map(c => c.name)];
-    const headings = ['顔', '表情', '飾り', '背景'];
-    const labels = code => sets.map((names, i) => names[code[i]]);
+    const sets = [art.faces, art.expressions, art.extras, art.colors.map(c => c.name),
+      art.coats.map(c => c.name), art.patterns];
+    let groups, patterns, panel, removeExtra;
+    function labels(code) {
+      const [face, expression, extra, color, coat, pattern] = sets.map((names, i) => names[part(code, i)]);
+      return [face, part(code, 4) && coat, expression, part(code, 2) && extra,
+        color + 'の背景', part(code, 5) && pattern].filter(Boolean);
+    }
     function sync(code) {
       current = art.valid(code) ? code : '';
       const title = current ? 'アバターを変更' : 'アバターを作る';
@@ -82,7 +109,12 @@ window.QuizAvatarMaker = (() => {
       }
     }
     function highlight() {
-      for (const cell of grid.children) cell.setAttribute('aria-pressed', String(cell.dataset.choice === draft[category]));
+      for (const cell of panel.querySelectorAll('[data-choice]')) {
+        const active = Number(cell.dataset.choice) === part(draft, Number(cell.dataset.slot));
+        cell.setAttribute('aria-pressed', String(active));
+      }
+      removeExtra.hidden = categories[category].slot !== 2;
+      removeExtra.disabled = !part(draft, 2);
     }
     function choose(code, refresh = false, record = true) {
       if (pending || draft === code) return;
@@ -95,33 +127,70 @@ window.QuizAvatarMaker = (() => {
       if (refresh) drawOptions(category);
       else highlight();
     }
+    function tile(slot, i) {
+      const name = sets[slot][i];
+      const cell = document.createElement('button');
+      cell.type = 'button';
+      cell.dataset.slot = slot;
+      cell.dataset.choice = i;
+      cell.title = name;
+      if (slot === 3) {
+        const swatch = document.createElement('i');
+        swatch.style.background = art.colors[i].hex;
+        cell.append(swatch);
+      } else if (slot === 5) {
+        const color = part(draft, 3);
+        // Show the whole pattern, including the centre normally hidden by the face.
+        const fill = art.colors[color].hex;
+        cell.innerHTML = '<svg class="av-pattern" viewBox="0 0 100 100" aria-hidden="true">' +
+          '<circle cx="50" cy="50" r="49" fill="' + fill + '"/>' + QuizAvatarDetails.pattern(color, i) + '</svg>';
+      } else {
+        const avatar = replacePart(draft, slot, i);
+        cell.append(QuizAvatar.badge({ avatar }, '100%'));
+      }
+      const text = document.createElement('span');
+      text.textContent = name;
+      cell.append(text);
+      cell.addEventListener('click', () => {
+        choose(replacePart(draft, slot, i));
+        if (slot === 3) drawPatterns();
+      });
+      return cell;
+    }
+    function drawPatterns() {
+      patterns.replaceChildren(...sets[5].map((_, i) => tile(5, i)));
+      highlight();
+    }
+    function showGroup(groupIndex) {
+      const { slot, groups: ranges } = categories[category];
+      const choices = ranges ? ranges[groupIndex][1] : [...sets[slot].keys()];
+      [...groups.children].forEach((item, i) => item.setAttribute('aria-pressed', String(i === groupIndex)));
+      grid.dataset.columns = slot === 3 ? 6 : choices.length === 8 ? 4 : choices.length <= 6 ? 3 : 5;
+      grid.replaceChildren(...choices.map(i => tile(slot, i)));
+      highlight();
+    }
     function drawOptions(index) {
       category = index;
+      const { slot, groups: ranges } = categories[index];
       [...tabs.children].forEach((tab, i) => {
         tab.tabIndex = i === index ? 0 : -1;
         tab.setAttribute('aria-selected', String(i === index));
       });
-      grid.setAttribute('aria-labelledby', tabs.children[index].id);
-      grid.dataset.category = index;
-      const options = sets[index].map((name, i) => {
-        const code = draft.slice(0, index) + i + draft.slice(index + 1);
-        const cell = document.createElement('button');
-        cell.type = 'button';
-        cell.dataset.choice = i;
-        cell.title = name;
-        if (index === 3) {
-          const swatch = document.createElement('i');
-          swatch.style.background = art.colors[i].hex;
-          cell.append(swatch);
-        } else cell.append(QuizAvatar.badge({ avatar: code }, '100%'));
-        const text = document.createElement('span');
-        text.textContent = name;
-        cell.append(text);
-        cell.addEventListener('click', () => choose(code));
-        return cell;
+      panel.setAttribute('aria-labelledby', tabs.children[index].id);
+      panel.dataset.slot = slot;
+      groups.replaceChildren();
+      groups.hidden = !ranges;
+      if (ranges) ranges.forEach(([title], i) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = title;
+        button.onclick = () => showGroup(i);
+        groups.append(button);
       });
-      grid.replaceChildren(...options);
-      highlight();
+      patterns.parentElement.hidden = slot !== 3;
+      patterns.replaceChildren();
+      showGroup(ranges?.findIndex(([, choices]) => choices.includes(part(draft, slot))));
+      if (slot === 3) drawPatterns();
     }
     async function accept(code) {
       if (pending) return;
@@ -161,13 +230,23 @@ window.QuizAvatarMaker = (() => {
           </div>
           <div class="av-parts">
             <div class="av-tabs" role="tablist" aria-label="編集するパーツ"></div>
-            <div id="av-grid" role="tabpanel"></div>
+            <div id="av-panel" role="tabpanel">
+              <div class="av-subnav">
+                <div id="av-groups" role="group" aria-label="種類"></div>
+                <button type="button" id="av-remove-extra" hidden>飾りを外す</button>
+              </div>
+              <div id="av-grid"></div>
+              <div class="av-patterns" hidden>
+                <h3>背景の柄</h3>
+                <div id="av-patterns" role="group" aria-label="背景の柄"></div>
+              </div>
+            </div>
             <p id="av-current" class="av-sr" role="status"></p>
           </div>
         </div>
         <p id="av-error" role="alert"></p>
         <footer class="av-actions">
-          <button id="av-clear" type="button">頭文字に戻す</button>
+          <button id="av-clear" type="button"><span>頭文字のアイコンに戻す</span></button>
           <button id="av-confirm" type="button">${icon('tick')}これに決定</button>
         </footer>`;
       document.body.append(dialog);
@@ -175,32 +254,38 @@ window.QuizAvatarMaker = (() => {
       portrait = el('av-face');
       caption = el('av-name');
       grid = el('av-grid');
+      panel = el('av-panel');
+      groups = el('av-groups');
+      patterns = el('av-patterns');
+      removeExtra = el('av-remove-extra');
+      removeExtra.onclick = () => choose(replacePart(draft, 2, 0), true);
       tabs = dialog.querySelector('.av-tabs');
       announce = el('av-current');
       error = el('av-error');
       commit = el('av-confirm');
       reset = el('av-clear');
       undo = el('av-undo');
-      headings.forEach((label, i) => {
+      categories.forEach(({ name, slot }, i) => {
         const tab = document.createElement('button');
         tab.type = 'button';
-        tab.id = 'av-tab-' + i;
+        tab.id = 'av-tab-' + slot;
         tab.setAttribute('role', 'tab');
-        tab.setAttribute('aria-controls', grid.id);
-        tab.textContent = label;
+        tab.setAttribute('aria-controls', panel.id);
+        tab.textContent = name;
         tab.addEventListener('click', () => drawOptions(i));
         tabs.append(tab);
       });
       tabs.addEventListener('keydown', e => {
-        const next = { ArrowLeft: (category + 3) % 4, ArrowRight: (category + 1) % 4, Home: 0, End: 3 }[e.key];
+        const count = categories.length;
+        const next = { ArrowLeft: (category + count - 1) % count, ArrowRight: (category + 1) % count, Home: 0, End: count - 1 }[e.key];
         if (!Number.isInteger(next)) return;
         e.preventDefault();
         drawOptions(next);
         tabs.children[next].focus();
       });
       el('av-shuffle').onclick = () => {
-        let next = sets.map(names => Math.floor(Math.random() * names.length)).join('');
-        if (next === draft) next = (Number(draft[0]) + 1) % 10 + draft.slice(1);
+        let next = compact(sets.map(names => Math.floor(Math.random() * names.length).toString(36)).join(''));
+        if (next === draft) next = replacePart(draft, 0, (part(draft, 0) + 1) % art.faces.length);
         choose(next, true);
       };
       undo.onclick = () => { if (history.length && !pending) choose(history.pop(), true, false); };
@@ -224,6 +309,8 @@ window.QuizAvatarMaker = (() => {
       interrupted = '';
       history.length = 0;
       reset.hidden = !current;
+      reset.querySelector('.avatar-badge')?.remove();
+      if (current && nickname().trim()) reset.prepend(QuizAvatar.badge({ nickname: nickname() }, 26));
       caption.textContent = nickname().trim() || 'あなた';
       drawPreview();
       drawOptions(0);

@@ -2,13 +2,20 @@
    SVG works in the roster, in the editor and as a standalone export. */
 (() => {
   'use strict';
-  const faces = Object.freeze(['ひよこ','ねこ','いぬ','うさぎ','パンダ','カエル','ロボット','きつね','ペンギン','アザラシ']);
-  const expressions = Object.freeze(['にっこり','大笑い','ウインク','びっくり','真剣','おやすみ']);
-  const extras = Object.freeze(['なし','王冠','リボン','野球帽','星のピン','博士帽','ヘッドホン','蝶ネクタイ']);
+  const details = typeof window === 'undefined' ? require('./avatar-details') : window.QuizAvatarDetails;
+  // A failed asset request must not prevent the room from showing initials.
+  if (!details) return;
+  const faces = Object.freeze([
+    'ひよこ','ねこ','いぬ','うさぎ','パンダ','カエル','ロボット','きつね','ペンギン','アザラシ',
+    'トラ','ライオン','コアラ','フクロウ','サメ','ウーパー','ドラゴン','ユニコーン','トリケラ',
+    'タコ','メカねこ','ロケットロボ','潜水ロボ','プロペラロボ'
+  ]);
+  const expressions = Object.freeze(['にっこり','大笑い','ウインク','びっくり','真剣','おやすみ','うるうる','きらきら','ハート','にやり']);
+  const extras = Object.freeze(['なし','王冠','リボン','野球帽','星のピン','博士帽','ヘッドホン','蝶ネクタイ',...details.extras]);
   const colors = Object.freeze([
     ['空色','#77d6ff'], ['桜色','#ffafcc'], ['レモン','#ffe073'], ['ミント','#66e3bc'],
     ['すみれ','#beabff'], ['夕やけ','#ffa16f'], ['ブルー','#648ff8'], ['紺','#334880']
-  ].map(([name, hex]) => Object.freeze({ name, hex })));
+  ].map(([name, hex]) => Object.freeze({ name, hex })).concat(details.colors));
 
   const ink = '#101d49', white = '#fff', milk = '#fffcf3', rose = '#ff8891', sun = '#ffd438';
   const solid = (d, color) => `<path stroke="none" fill="${color}" d="${d}"/>`;
@@ -73,13 +80,118 @@
     + solid('M50 55Q69 52 69 66Q69 79 50 78Q31 79 31 66Q31 52 50 55',milk)
     + sheen('M26 42Q29 36 36 34') + whiskers + cheeks() + nose(ink)
     + line('M35 64h.1m3-3h.1m24 0h.1m3 3h.1','#6881ad',1.9);
-  const heads = [chick,cat,dog,bunny,panda,frog,robot,fox,penguin,seal];
+  const tiger = pair(oval(26,28,11.5,11.5,'#ffad42',3) + oval(26,28,6.5,6.5,'#793c3b'))
+    + shape(roundHead,'#ffad42')
+    + solid('M17 59Q50 88 83 59Q80 83 50 83T17 59','#e47933')
+    + solid('M40 27L44 26L42 36L37 28M46 26H54L50 40ZM56 26L63 28L58 36ZM18 43L29 48L16 49ZM16 53L28 55L16 60ZM82 43L71 48L84 49ZM84 53L72 55L84 60Z',ink)
+    + solid('M50 57C25 49 26 80 50 78C74 80 75 49 50 57',milk)
+    + cheeks('#f96a47') + nose(ink);
+  const lion = shape('M50 14Q63 5 70 21Q88 18 86 37Q100 48 89 59Q94 75 77 78Q72 94 58 87Q49 98 39 87Q23 94 20 76Q4 73 11 58Q-1 45 15 35Q13 16 31 21Q37 6 50 14Z','#fb9540')
+    + solid('M13 54Q48 90 87 54Q92 73 75 75Q70 91 58 84Q50 95 39 84Q25 91 22 74Q8 71 13 54','#ca552d')
+    + pair(oval(27,37,8,8,'#ffce5c',2.5) + oval(27,37,4,4,'#c8773c'))
+    + shape('M21 57Q22 29 50 29T79 57Q79 78 50 78T21 57Z','#ffce5c',2.7)
+    + solid('M50 56Q28 53 34 69Q39 78 50 75Q65 79 67 64Q63 52 50 56',milk)
+    + line('M30 27l4 2m4-9 2 4','#ffcf78',3) + cheeks('#fe8356') + nose('#743944');
+  const koala = pair(shape('M30 30Q24 18 14 25L15 28Q5 28 7 40L10 39Q4 50 20 55L31 52Z','#a3b7d5')
+      + oval(21,39,9.5,10,'#ffabb1') + line('M12 34l4-4',white,2.6))
+    + shape('M18 58Q16 25 50 25T82 58Q87 84 50 84T18 58Z','#a3b7d5')
+    + solid('M19 61Q24 75 50 75T81 61Q81 82 50 82T19 61','#7189b8')
+    + solid('M50 54Q29 57 36 76Q50 83 64 76Q71 57 50 54',milk)
+    + cheeks() + oval(50,55,6.3,8.5,ink) + oval(48,51.5,2,2.7,'#7587a8');
+  const owl = shape('M15 50Q21 37 18 20Q32 20 39 27Q50 23 61 27Q68 20 82 20Q79 37 85 50Q90 85 50 85T15 50Z','#b37553')
+    + solid('M17 54Q19 72 50 73T83 54Q87 83 50 83T17 54','#804433')
+    + solid('M50 43Q36 31 20 31Q33 17 50 36Q67 17 80 31Q64 31 50 43','#ffc36c')
+    + solid('M33 60Q33 79 50 79T67 60Z','#ffe6a7')
+    + pair(oval(34,50,15.5,15.5,milk,2.6))
+    + line('M30 70l4 3 3-2m26 0 3 2 4-3','#ffc36c',2.3);
+  const shark = shape('M15 57Q16 32 40 26Q49 14 67 12Q59 21 61 27Q84 32 85 57Q99 65 89 73L79 68Q72 84 50 84Q28 84 21 68L11 73Q1 65 15 57Z','#6dafef')
+    + solid('M11 69L20 59Q50 77 80 59L89 69L79 66Q69 82 50 82T21 66Z','#3d79c5')
+    + solid('M20 63Q50 48 80 63Q71 82 50 82T20 63',milk)
+    + line('M18 51l2 5m2-6 2 5m52 0 2-5m2 6 2-5','#265492',2.3)
+    + line('M46 59l1 1m6 0 1-1',ink,2) + sheen('M29 38Q33 34 39 33','#d4f5ff');
+  const axolotl = pair(shape('M28 39Q17 20 11 28Q8 32 19 43Q5 37 5 46Q5 52 18 53Q4 59 10 66Q16 70 28 60Z','#fa6689',2.7)
+      + line('M16 31l4 6m-10 9 7 1m-4 15 5-3','#ffbec6',2.5))
+    + shape('M18 56Q18 27 50 27T82 56Q84 82 50 82T18 56Z','#ffb4c9')
+    + solid('M20 58Q23 72 50 72T80 58Q81 80 50 80T20 58','#f27797')
+    + line('M43 37h.2M50 34h.2M57 37h.2','#e75a7e',3.6)
+    + sheen('M29 40l5-4') + cheeks('#ef5d72');
+  const dragon = pair(shape('M26 29Q25 20 31 13Q32 22 41 24L35 34Z',sun,2.6)
+      + shape('M23 39L10 32L14 47L6 50L16 60L12 68L28 65Z','#ffc04f',2.9))
+    + shape('M17 57Q16 25 42 26L50 17L58 26Q84 25 83 57Q87 85 50 85T17 57Z','#55d6bd')
+    + solid('M19 57Q26 76 50 75T81 57Q84 83 50 83T19 57M40 30L50 34L60 30L50 41Z','#249e99')
+    + shape('M29 68Q29 55 50 55T71 68Q71 80 50 80T29 68Z','#fff4bb',2.3)
+    + line('M44 59v2m12-2v2',ink,2.3) + cheeks('#f69a5e');
+  const unicorn = shape('M17 50Q9 30 22 18Q31 18 39 30H61Q69 18 78 18Q91 30 83 50L80 69Q92 72 85 63Q97 67 86 76Q78 83 65 79L29 80Q5 77 13 61Z','#bf6fdf')
+    + shape('M21 57Q14 40 21 21Q29 22 39 29Q50 25 61 29Q71 22 79 21Q86 40 79 57Q85 85 50 85T21 57Z','#f1e4ff')
+    + solid('M22 26L32 31L23 40ZM78 26L68 31L77 40ZM22 62Q26 76 50 76T78 62Q78 83 50 83T22 62','#c8a0e6')
+    + shape('M29 37Q42 15 66 27Q79 33 68 40Q61 39 59 33Q48 42 38 38L44 34Z','#ff7ba9',2.5)
+    + line('M43 60v.5m14-.5v.5','#ac6692',2.7) + cheeks();
+  const horn = shape('M43 30L50 7L57 30Q50 34 43 30Z','#ffe176',2.6)
+    + line('M47 21l5-3m-7 9 9-4','#ea8e22',2.3);
+  const triceratops = shape('M14 59Q1 49 12 38Q8 24 24 24Q31 10 42 19Q50 9 58 19Q69 10 76 24Q92 24 88 38Q99 49 86 59Q92 74 76 77H24Q8 74 14 59Z','#cf765a')
+    + solid('M12 43Q50 8 88 43Q72 72 50 73T12 43','#9b473e')
+    + shape('M20 56Q21 32 50 32T80 56Q91 84 50 84T20 56Z','#cf765a')
+    + pair(shape('M26 45Q18 40 20 24L36 40Z',milk,2.6))
+    + solid('M25 66Q50 52 75 66Q71 82 50 82T25 66','#ffcb89')
+    + shape('M44 60L50 48L56 60Q50 63 44 60Z',milk,2.2) + cheeks('#ffaf85');
+  const octopus = shape('M21 55Q12 20 50 20T79 55L77 64Q87 72 88 58Q99 57 92 71Q88 80 78 75Q71 90 60 81Q50 94 40 81Q29 90 22 75Q12 80 8 71Q1 57 12 58Q13 72 23 64Z','#ff705f')
+    + solid('M22 69Q50 79 78 69Q75 84 61 78Q50 91 39 78Q25 84 22 69','#d5354a')
+    + line('M18 73h.2m13 6h.2m38 0h.2m13-6h.2','#ffb69d',3.6)
+    + oval(50,66,12,10,'#ffaf81') + cheeks('#ffbc9d') + sheen('M28 35Q30 30 39 28','#ffd1b6');
+
+  // Shared glass and indicator lights, with separate chassis silhouettes.
+  const glass = shape('M22 51Q22 37 35 37H65Q78 37 78 51V57Q78 70 65 70H35Q22 70 22 57Z','#182959',2.7)
+    + line('M30 42h19','#415a97',2.5);
+  const mechaCat = shape('M16 40L19 19L41 29H59L81 19L84 40L90 51L84 70L65 81H35L16 70L10 51Z','#8990f3')
+    + solid('M22 26L32 32L21 39ZM78 26L68 32L79 39ZM14 50L24 69H76L86 50L83 69L65 79H35L17 69Z','#4c53bd')
+    + glass + line('M8 57l13 2m-12 6 12-1m58-5 13-2m-13 7 12 1',ink,2.7)
+    + solid('M45 31H55L50 36Z','#8ffcf2');
+  const rocket = shape('M21 43L10 58L11 72L32 68H68L89 72L90 58L79 43Z','#fa5746')
+    + shape('M32 71H68L64 81H36Z','#334576',2.8)
+    + shape('M39 81Q40 89 50 94Q60 89 61 81Z','#ff8833',2.5)
+    + solid('M45 82Q50 96 55 82','#ffed73')
+    + shape('M19 61Q19 26 50 13Q81 26 81 61L69 75H31Z','#eaf3ff')
+    + solid('M21 59Q50 73 79 59L68 73H32Z','#91b4e8')
+    + shape('M32 26Q37 18 50 13Q63 18 68 26L50 30Z','#ff6652',2.4)
+    + glass + line('M16 58v4m68-4v4',white,2.8);
+  const submarine = shape('M11 41H89V64H11Z','#ff862d')
+    + shape('M11 52Q11 24 37 24H63Q89 24 89 52Q89 82 63 82H37Q11 82 11 52Z','#ffca33')
+    + solid('M13 53Q17 71 50 71T87 53Q88 80 61 80H39Q12 80 13 53','#f18d27')
+    + shape('M18 53Q18 33 37 33H63Q82 33 82 53T63 74H37Q18 74 18 53Z','#263763',2.8)
+    + line('M28 40h17','#5d78b4',3) + line('M15 51v5m70-5v5',ink,2.6)
+    + line('M43 77h14',milk,2);
+  const periscope = shape('M42 25V16Q42 11 47 11H62V20H53V25Z','#ffca33',2.5)
+    + shape('M58 9H65V22H58Z','#ff6943',2.5);
+  const propBot = pair(shape('M26 48Q8 32 9 47V60Q10 71 26 66Z','#295691')
+      + line('M14 49v8','#73f1ff',3))
+    + shape('M15 49Q15 24 50 24T85 49L76 73Q72 83 50 83T24 73Z','#6cdbc9')
+    + solid('M18 52Q50 76 82 52L73 74Q70 81 50 81T27 74Z','#2e9ba0')
+    + glass + solid('M39 74H61L55 79H45Z','#ffe159')
+    + line('M31 32l6-2',milk,2.6);
+  const propeller = line('M50 25V15',ink,4)
+    + shape('M50 16Q27 5 24 16Q24 23 50 18Q73 29 76 18Q76 11 50 16Z','#ff5d4b',2.7)
+    + oval(50,17,5,5,sun,2.6);
+  const heads = [chick,cat,dog,bunny,panda,frog,robot,fox,penguin,seal,tiger,lion,koala,owl,
+    shark,axolotl,dragon,unicorn,triceratops,octopus,mechaCat,rocket,submarine,propBot];
 
   // Keep all expression marks on the face, even on the frog's raised eyes.
   function eye(face, mood, left) {
-    const panda = face === 4, frog = face === 5, robot = face === 6;
+    const panda = face === 4, frog = face === 5, robot = face === 6 || face >= 20;
     const frame = face === 0 || frog;
     const color = robot ? '#65faff' : panda ? white : ink;
+    if (mood === 6) {
+      const side = left ? -1 : 1;
+      return oval(0,0,8,9,ink,panda || robot ? 0 : 1.2)
+        + line('M-7 4Q0 12 7 4','#6ceaff',3)
+        + oval(-2,-3,3.4,3.4,white) + oval(3,0,1.7,1.7,white)
+        + oval(8*side,9,2.6,3.5,'#48d8ff',1.3);
+    }
+    if (mood === 7) return shape('M0-10L3-4L10-3L5 2L6 9L0 6L-6 9L-5 2L-10-3L-3-4Z','#ffcc26',2.3)
+      + solid('M0-7L1-2L-5-1L-2-3Z',white);
+    if (mood === 8) return shape('M0 9C-18-1-7-15 0-6C7-15 18-1 0 9Z','#ff3f71',2.3)
+      + line('M-6-3l1-1','#ffced5',2.8);
+    if (mood === 9) return oval(0,2,5.7,5.7,color) + oval(-1,1,1.7,1.7,robot || panda ? ink : white)
+      + line(left?'M-8-2 8-1':'M-8-1 8-5',color,3.5);
     const shut = mood === 1 || mood === 5 || (mood === 2 && left);
     if (shut) {
       const curve = mood === 1 ? 'M-7 2Q0-9 7 2' : mood === 5 ? 'M-7-1Q0 6 7-1' : 'M-7-5 6 1-7 5';
@@ -103,14 +215,21 @@
     return s;
   }
   function mouth(face, mood) {
-    if (face === 6) {
+    if (face === 6 || face >= 20) {
       const screen = ['M44 62Q50 68 56 62','M42 61Q50 70 58 61Z','M46 64Q54 65 57 60',
-        'M47 63a3 3 0 1 0 6 0a3 3 0 1 0-6 0','M44 64h12','M47 63h6'];
+        'M47 63a3 3 0 1 0 6 0a3 3 0 1 0-6 0','M44 64h12','M47 63h6',
+        'M44 65Q50 59 56 65','M42 61Q50 71 58 61','M42 62Q46 68 50 62Q54 68 58 62','M45 64Q53 66 58 60'];
       return line(screen[mood],'#83fffa',2.8);
     }
     const bird = face === 0 || face === 8;
     const frog = face === 5;
-    const open = mood === 1 || mood === 2;
+    const open = mood === 1 || mood === 2 || mood === 7 || mood === 8;
+    if (face === 13) {
+      const lower = mood === 3 ? oval(50,67,5,6,'#75213a',2.3) :
+        open ? shape('M42 59Q50 87 58 59Z','#75213a',2.4)
+          + solid('M47 68Q50 65 53 68Q50 73 47 68','#ff8280') : '';
+      return lower + shape('M42 58Q50 50 58 58L50 66Z',sun,2.5) + line('M47 58l3-1',white,2.1);
+    }
     if (bird) {
       const lower = mood === 3 ? oval(50,67,6.5,9,'#75213a',2.6)
         : open || mood === 0
@@ -120,16 +239,22 @@
       return lower + shape('M37 62Q49 52 63 62Q53 69 37 62Z','#ff8729',2.5)
         + line('M46 60l5-1','#ffda75',2);
     }
+    if (face === 19 && (mood === 0 || mood === 3)) return oval(50,66,6,mood === 3 ? 7 : 4,'#891e46',2.4);
     if (mood === 3) return oval(50,69,4.7,6,'#6f2641',2.6);
-    if (mood === 1) return shape('M40 65Q50 67 60 65Q59 76 50 76T40 65Z','#76273c',2.3)
+    if (face === 14 && [0,1,2,7,8].includes(mood)) return shape('M34 62Q50 66 66 62Q50 87 34 62Z','#802f48',2.6)
+      + solid('M38 64L42 69L46 65L50 70L54 65L58 69L62 64Q50 67 38 64',white);
+    if (mood === 1 || mood === 7) return shape('M40 65Q50 67 60 65Q59 76 50 76T40 65Z','#76273c',2.3)
       + solid('M44 73Q50 68 56 73Q50 77 44 73','#ff8480');
     if (mood === 4) return line('M43 69Q50 65 57 69',ink,2.8);
     if (mood === 5) return line('M46 67q4 3 8 0',ink,2.6);
+    if (mood === 6) return line('M43 69Q46 65 50 68Q54 65 57 69',ink,2.6);
+    if (mood === 8) return line('M41 65Q50 76 59 65',ink,2.8);
+    if (mood === 9) return line('M43 68Q53 71 60 64',ink,2.9);
     if (mood === 2) return line('M42 66Q50 75 59 63',ink,3);
     return line(frog?'M36 63Q50 75 64 63':'M42 65Q45 71 50 65Q55 71 58 65M50 65V62',ink,2.7);
   }
   function features(face, mood) {
-    const x = face === 5 ? 32 : face === 4 ? 34 : face === 2 ? 37 : 36;
+    const x = face === 5 ? 32 : face === 4 || face === 13 ? 34 : face === 2 ? 37 : 36;
     const y = face === 5 ? 41 : face === 0 ? 48 : face === 3 ? 52 : 50;
     return `<g transform="translate(${x} ${y})">${eye(face,mood,true)}</g>`
       + `<g transform="translate(${100-x} ${y})">${eye(face,mood,false)}</g>`
@@ -170,30 +295,39 @@
   const hats = ['',crown,ribbon,cap,star,mortarboard,headset,bowtie];
   const antenna = line('M50 26V16',ink,3.8) + oval(50,15,5.4,5.4,'#ff5942',2.6) + oval(48,13,1.6,1.6,white);
 
-  const valid = code => typeof code === 'string' && code.length === 4 && /^[0-9][0-5][0-7][0-7]$/.test(code);
+  const valid = code => typeof code === 'string' && (
+    (code.length === 4 && /^[0-9][0-5][0-7][0-7]$/.test(code)) ||
+    (code.length === 6 && /^[0-9a-n][0-9][0-9a-f][0-9ab][0-7][0-5]$/.test(code))
+  );
+  const aerials = {6: antenna, 22: periscope, 23: propeller};
   function svg(code) {
     if (!valid(code)) return '';
-    const [face, mood, extra, color] = [...code].map(Number);
-    const capped = extra === 1 || extra === 3 || extra === 5;
-    const back = extra === 6 ? band : face === 6 && !capped ? antenna : '';
+    const [face, mood, extra, color, coat=0, pattern=0] = [...code].map(c => parseInt(c,36));
+    const layers = extra >= 8 ? details.extra(face, extra) : null;
+    const capped = [1,3,5,8,9,10,12,13].includes(extra);
+    const back = layers ? layers.back : extra === 6 ? band : '';
+    const aerial = capped || extra === 6 || (face === 23 && extra === 15) ? '' : aerials[face] || '';
     const head = capped && face === 0 ? chickUnderHat :
-      face === 3 && (extra === 3 || extra === 5) ? bunnyUnderHat : heads[face];
-    const fit = face === 5 && extra === 4 ? 'translate(14 -3) scale(.78)' :
+      face === 3 && [3,5,8,9,12,13].includes(extra) ? bunnyUnderHat : heads[face];
+    const crest = face === 17 && !capped ? horn : '';
+    const fit = face === 21 && extra === 1 ? 'translate(0 -3)' :
+      face === 5 && extra === 4 ? 'translate(14 -3) scale(.78)' :
       face === 5 && extra === 5 ? 'translate(5 -4) scale(.9)' :
       face === 5 && extra === 1 ? 'translate(0 -3)' :
       face === 5 && (extra === 2 || extra === 3) ? 'translate(0 -6)' :
       extra === 4 ? 'translate(4 -4) scale(.94)' :
       face === 0 && extra === 5 ? 'translate(0 -3)' : '';
-    const front = fit ? `<g transform="${fit}">${hats[extra]}</g>` : hats[extra];
+    const front = layers ? layers.front : fit ? `<g transform="${fit}">${hats[extra]}</g>` : hats[extra];
     return '<svg class="quiz-avatar" viewBox="0 0 100 100" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" focusable="false">'
       + `<circle cx="50" cy="50" r="49.5" fill="${colors[color].hex}"/>`
       + '<path d="M3 35A49.5 49.5 0 0 1 89 20Q41-4 3 35" fill="#fff" opacity=".25"/>'
       + '<path d="M4 68Q50 105 96 68A49.5 49.5 0 0 1 4 68" fill="#172452" opacity=".16"/>'
+      + details.pattern(color, pattern)
       + `<g stroke="${ink}" stroke-linecap="round" stroke-linejoin="round">`
-      + back + head + features(face,mood) + front + '</g></svg>';
+      + back + details.colorize(aerial + head + crest + features(face,mood),face,coat) + front + '</g></svg>';
   }
 
-  const art = Object.freeze({ faces, expressions, extras, colors, valid, svg });
+  const art = Object.freeze({ faces, expressions, extras, colors, coats:details.coats, patterns:details.patterns, valid, svg });
   if (typeof window !== 'undefined') window.QuizAvatarArt = art;
   if (typeof module !== 'undefined' && module.exports) module.exports = art;
 })();

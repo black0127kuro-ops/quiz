@@ -18,6 +18,7 @@ const crypto = require('crypto');
 const express = require('express');
 const { Server } = require('socket.io');
 const AnswerFormats = require('./public/answer-formats');
+const AvatarArt = require('./public/avatar-art');
 const Teams = require('./team-game');
 const ITEM_CATALOG = require('./public/items-catalog.js');
 const ITEM_BY_ID = Object.fromEntries(ITEM_CATALOG.map(it => [it.id, it]));
@@ -140,10 +141,10 @@ function sanitizeNickname(raw) {
     .slice(0, 20) || '名無し';
 }
 
-// Empty means the original initials. Keep the four component indices as a
-// string so a leading zero survives across reconnects and score snapshots.
+// The room also accepts initials. Never rewrite a legacy four-character code
+// on reconnect or while publishing scores.
 function validAvatar(value) {
-  return value === '' || (typeof value === 'string' && /^[0-9][0-5][0-7][0-7]$/.test(value));
+  return value === '' || AvatarArt.valid(value);
 }
 
 function sanitizeQuestions(arr, previous) {

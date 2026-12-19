@@ -5,7 +5,7 @@ if [ ! -d node_modules/express ]; then
   npm install
 fi
 echo ""
-echo "  早押しクイズ LAN 版（Chromebook / Linux）"
+echo "  クイズハヤオシア LAN 版（Chromebook / Linux）"
 echo "  このターミナルを閉じると終了します"
 echo ""
 node server.js

@@ -53,7 +53,7 @@
     play.querySelector('span').textContent = playing ? '一時停止' : elapsed && elapsed < scenes[index].duration ? '再開' : '再生';
     playAll.querySelector('span').textContent = sequence && elapsed < scenes[index].duration ? '連続再生を停止' : 'すべて再生';
     byId('now').textContent = number(index) + '　' + label;
-    stage.setAttribute('aria-label', label);
+    stage.setAttribute('aria-label', index === 0 ? 'クイズハヤオシアの' + label : label);
     buttons.forEach((button, i) => {
       if (i === index) button.setAttribute('aria-current', 'true');
       else button.removeAttribute('aria-current');

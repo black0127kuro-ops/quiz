@@ -42,9 +42,9 @@ a { color: var(--link); text-underline-offset: .22em; }
 .skip-link:focus { top: 8px; }
 .site-header { border-bottom: 1px solid var(--border); background: white; }
 .site-header-inner { max-width: 1240px; margin: auto; min-height: 76px; padding: 0 clamp(18px, 5vw, 72px); display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.brand { display: inline-flex; align-items: center; gap: .29em; color: var(--text); text-decoration: none; font: 900 22px/1.25 var(--font-title); white-space: nowrap; }
-.brand-mark { display: inline-block; width: 1.76em; height: 1.76em; background: url('/signal.svg') center / contain no-repeat; flex: none; }
-.brand-type { display: block; letter-spacing: -.06em; transform: skewX(-7deg); -webkit-text-stroke: .025em; }
+.brand { display: block; width: 10em; min-width: 0; font-size: 22px; }
+.brand-type { display: block; width: 100%; height: auto; }
+.brand + * { flex-shrink: 0; }
 .help-link { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; font-size: 14px; color: var(--text); }
 .help-link span { display: inline-grid; place-items: center; width: 19px; height: 19px; border: 1.5px solid currentColor; border-radius: 50%; font: 700 13px/1 var(--font); }
 .btn, .btn.secondary, .btn.ghost, .btn.good, .btn.danger {

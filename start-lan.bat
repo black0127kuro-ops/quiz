@@ -1,9 +1,9 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
-title 早押しクイズ（LAN版）
+title クイズハヤオシア（LAN版）
 echo.
-echo  早押しクイズ — ローカルネットワーク版
+echo  クイズハヤオシア — ローカルネットワーク版
 echo  このウィンドウを閉じると部屋も終了します。
 echo.
 if not exist "node_modules\" (

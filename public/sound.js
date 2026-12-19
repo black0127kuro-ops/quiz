@@ -106,7 +106,8 @@
 
   const SYNTH = {
     opening(output) {
-      [587, 740, 880, 1175].forEach((freq, i) => bell(output, { freq, start: i * 0.13, gain: 0.25 }));
+      [[587, 0], [740, .118], [880, .235], [988, .352], [1319, .52], [1175, .75]]
+        .forEach(([freq, start]) => bell(output, { freq, start, gain: .22 }));
     },
     item(output) {
       [988, 1480, 1976].forEach((freq, i) => bell(output, { freq, start: i * 0.1, gain: 0.22 }));

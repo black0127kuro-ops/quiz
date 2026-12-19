@@ -1,6 +1,9 @@
 .reading-wrap, .reading-footer { width: min(100% - 40px, 1120px); margin-inline: auto; }
 .reading-title { margin: 0; padding-block: clamp(26px, 4vw, 48px) 0; }
 .reading-title h1, .guide-hero h1 { font: 700 clamp(27px,4vw,45px)/1.22 var(--font-title); letter-spacing: -.04em; margin: 0 0 12px; }
+@media (max-width: 385px) {
+  .reading-title h1 { font-size: 7vw; }
+}
 .reading-title p { display:flex; flex-wrap:wrap; gap:6px; margin:0; color:var(--muted); }
 .reading-grid { display: grid; grid-template-columns: minmax(130px,200px) minmax(0,1fr); gap: clamp(24px,5vw,80px); margin-block: 36px 60px; }
 .contents-nav { align-self: start; position: sticky; top: 24px; }

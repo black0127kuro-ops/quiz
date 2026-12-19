@@ -24,8 +24,6 @@ html:has(.audience-page) { background: #0c132c; }
 .audience-page .site-header-inner, .seat-frame { width: calc(100% - var(--gutter) * 2); max-width: 2400px; margin: auto; }
 .audience-page .site-header-inner { padding: 0; min-height: var(--head); }
 .audience-page .brand { font-size: clamp(19px,1.65vw,40px); }
-.audience-page .brand-type { filter: brightness(0) invert(1); }
-.audience-page .brand-mark { filter: drop-shadow(1px 0 white) drop-shadow(-1px 0 white) drop-shadow(0 1px white) drop-shadow(0 -1px white); }
 .seat-nav, .room-stamp, #fullscreen { display: flex; align-items: center; gap: .8em; }
 .seat-nav { gap: clamp(20px,3vw,58px); }
 .room-stamp { font-size: clamp(15px,1.18vw,26px); font-weight: 700; color: var(--soft); }
@@ -290,7 +288,4 @@ html:has(.audience-page) { background: #0c132c; }
   #podium,#attendee-list,#score-list,#queue { max-height: none; }
   #podium li { font-size: 18px; }
   #podium li[data-rank="1"] { font-size: 21px; }
-}
-@media (max-width: 390px) {
-  .audience-page:not([data-view="entry"],[data-view="waiting"]) .brand-type { display: none; }
 }

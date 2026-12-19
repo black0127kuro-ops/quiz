@@ -1,4 +1,4 @@
-/* Quiz show art. Every scene uses its own clock, in seconds, on a 1280 × 720 stage. */
+/* Quiz show art. Each scene has its own clock in seconds. The title also fits tall screens. */
 (() => {
   'use strict';
 
@@ -21,6 +21,18 @@
   const back = t => 1 + 2.55 * (cap(t) - 1) ** 3 + 1.55 * (cap(t) - 1) ** 2;
   const font = size => '900 ' + size + 'px "Yu Gothic UI", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif';
   const segmenter = typeof Intl.Segmenter === 'function' && new Intl.Segmenter('ja');
+  const hits = [0, .118, .235, .352, .52];
+  const outlines = window.Path2D && Path2D.prototype.addPath && window.DOMMatrix && window.QuizLettering;
+  const kana = outlines && outlines.hayaoshia.map(d => new Path2D(d));
+  const quiz = outlines && outlines.quiz.map(d => new Path2D(d));
+  const dashes = outlines && new Path2D(outlines.dashes);
+  // Fixed trajectories let a paused preview and the same live frame match.
+  const pieces = Array.from({ length: 64 }, (_, i) => ({
+    side: i % 2 ? 1 : -1,
+    speed: 180 + (i * 239 % 557),
+    lift: i * 137 % 811 - 120,
+    tint: [lemon, ice, red, white][Math.floor(i / 2) % 4]
+  }));
 
   function createRenderer(p) {
     function block(x, y, scale, angle, draw) {
@@ -238,23 +250,172 @@
       });
     }
 
-    function opening(t, { title }) {
-      confetti(t);
-      buzzer(640, 260, back(t / .45) * .9, cap(1 - Math.abs(t - .63) * 12));
-      for (let k = -1; k <= 1; k++) {
-        block(640, 233, 1, k * .64, () => rect(-10, -206, 20, 55 * back((t - .55) / .21), lemon, 9));
-      }
-      sparks(640, 280, (t - .55) * 1.2, lemon, 260);
-      block(640, 464, back((t - .28) / .52), -.065, () => {
-        rect(-431, -119, 862, 245, navy, 40);
-        rect(-431, -131, 862, 238, white, 40, navy, 9);
-        p.transform(1, 0, -.105, 1, 0, 0);
-        label(title || '早押しクイズ', 0, -19, 151, navy, navy, 5, 766);
-        rect(-326, 64, 652 * out((t - .54) / .28), 11, red, 5);
+    function arena(t, height, horizon) {
+      const glow = p.createRadialGradient(640, horizon, 0, 640, horizon, Math.max(810, height * .64));
+      glow.addColorStop(0, '#50cfff');
+      glow.addColorStop(.49, '#3153e2');
+      glow.addColorStop(1, '#0a164c');
+      rect(0, 0, 1280, height, glow);
+      block(640, horizon, 1, -.22 + .065 * t, () => {
+        const reach = height + 900;
+        for (let i = 0; i < 26; i++) {
+          shape('#ffffff0e', [0, 0, reach, -reach * .072, reach, 0]);
+          p.rotate(tau / 26);
+        }
       });
-      bolt(142, 395, back((t - .65) / .3) * 1.4, -.1);
-      bolt(1135, 337, back((t - .65) / .3) * 1.6, .3);
-      if (t > .92) badge('ゲームスタート！', 640, 622 - 22 * out((t - .92) / .3), 36);
+      // Two tiers of lamps curve away towards the back of the arena.
+      const dip = Math.min(305, height * .24);
+      const bank = (x, y) => y - dip * ((x - 640) / 640) ** 2;
+      const sweep = (y, color, width) => {
+        p.beginPath();
+        p.moveTo(-20, bank(-20, y));
+        p.quadraticCurveTo(640, y + dip * (660 / 640) ** 2, 1300, bank(1300, y));
+        paint(null, color, width);
+      };
+      const ring = horizon + 16;
+      sweep(ring, '#122267', 115);
+      sweep(ring - 49, '#55deff', 5);
+      sweep(ring - 41, '#405def', 4);
+      sweep(ring + 24, '#2842b1', 18);
+      sweep(ring + 52, '#74c6ff', 4);
+      for (let i = -29; i <= 29; i++) {
+        const x = 640 + i * 23;
+        const y = bank(x, ring);
+        const light = sin(i * .54 - 6 * t);
+        disc(x, y - 11, 9, 9, '#4868ea');
+        disc(x, y - 11, 6, 6, light > .2 ? white : '#78abff');
+        block(x, y + 25, 1, -Math.atan(2 * dip * (x - 640) / (640 * 640)), () =>
+          rect(-7, -4, 14, 8, light > -.2 ? lemon : '#4474eb'));
+      }
+      const beam = gradient(0, ring, '#e9ffff00', '#aae9ff4a', '#d3ffffb8');
+      for (const side of [-1, 1]) block(640, 0, 1, 0, () => {
+        p.scale(side, 1);
+        for (const x of [372, 560]) {
+          const y = bank(x + 640, ring) - 50;
+          const end = x - 170 + 270 * sin(t * 1.8 + x);
+          shape(beam, [x - 6, y, end - 130, 0, end + 130, 0, x + 6, y]);
+          star(x, y, 21, white);
+        }
+      });
+      const floor = horizon + 165;
+      rect(0, floor, 1280, height - floor, gradient(floor, height, '#101e7e00', '#142c90', '#071548'));
+      for (let k = -10; k <= 10; k++) {
+        const x = 640 + k * 115;
+        shape('#5ab9ff35', [x, height, 640 + k * 30, floor, x + 4, height]);
+      }
+    }
+
+    function burst(t, y) {
+      if (t <= 0) return;
+      for (let k = 0; k < 2; k++) {
+        const progress = cap((t - .1 * k) / .62);
+        if (progress > 0 && progress < 1) {
+          const radius = 135 + 850 * out(progress);
+          disc(640, y, radius, radius * .56, null, k ? lemon : white, 14 * (1 - progress));
+        }
+      }
+      const drift = 1 - Math.exp(-t * 2.4);
+      pieces.forEach(({ side, speed, lift, tint }, i) => {
+        const x = 640 + side * (125 + speed * drift);
+        const h = y + 45 - lift * t + 420 * t * t;
+        block(x, h, 1, i + t * 5, () => rect(-5, -12, 11 * cos(i + 7 * t), 22, tint));
+      });
+    }
+
+    function quizBanner(t, y, size) {
+      block(640, y, size * back((t - .51) / .28), -.045, () => {
+        p.transform(1, 0, -.16, 1, 0, 0);
+        const wing = 286 * out((t - .73) / .31);
+        for (const side of [-1, 1]) block(0, 0, 1, 0, () => {
+          p.scale(side, 1);
+          shape(lemon, [158, -11, 158 + wing, -11, 158 + wing * .83, 10, 158, 10]);
+          shape(white, [158, 18, 158 + wing * .61, 18, 158 + wing * .54, 24, 158, 24]);
+        });
+        rect(-145, -48, 290, 101, navy, 7);
+        rect(-140, -43, 280, 88, gradient(-43, 45, '#fff583', '#ffd127'), 4);
+        if (!outlines) return label('クイズ', 0, 0, 68, navy);
+        p.fillStyle = navy;
+        quiz.forEach((path, i) => block(-107 + i * 73, -34, .68, 0, () => p.fill(path)));
+      });
+    }
+
+    function titleLetters(t, y) {
+      const kick = Math.sin(Math.PI * cap((t - .74) / .21));
+      block(640, y, 1.89 + kick * .084, -.045, () => {
+        if (!outlines) return label('ハヤオシア', 0, 0, 104, white, navy, 11);
+        // Assemble the silhouettes first so adjacent letters share a continuous rim.
+        const letters = new Path2D();
+        let marks;
+        kana.forEach((path, i) => {
+          if (t < hits[i]) return;
+          const progress = (t - hits[i]) / .235;
+          const rise = 1 - out(progress);
+          const matrix = new DOMMatrix()
+            .translate((i - 2) * 109 - 14 * rise, -56 * rise)
+            .rotate(-15 * rise).scale(.48 + .52 * back(progress))
+            .skewX(-10).translate(-50, -50);
+          letters.addPath(path, matrix);
+          if (i === 3) marks = matrix;
+        });
+        const rim = (dy, color, width) => {
+          p.save();
+          p.translate(0, dy);
+          p.strokeStyle = color;
+          p.lineWidth = width;
+          p.stroke(letters);
+          p.restore();
+        };
+        rim(12, '#08134a91', 17);
+        rim(7, '#0c1845', 17);
+        rim(4, '#ffb515', 15);
+        rim(0, '#fff199', 15);
+        rim(0, '#101d4c', 11);
+        p.fillStyle = gradient(-42, 56, '#ffffff', '#ffffff', '#a3dfff');
+        p.fill(letters);
+        if (marks) {
+          p.save();
+          p.transform(marks.a, marks.b, marks.c, marks.d, marks.e, marks.f);
+          p.fillStyle = gradient(0, 65, '#ff6542', '#ed232a');
+          p.fill(dashes);
+          p.restore();
+        }
+        const glint = (t - .9) * 1210 - 355;
+        if (glint > -360 && glint < 350) {
+          p.clip(letters);
+          shape('#ffffff9c', [glint, -64, glint + 54, -64, glint - 27, 64, glint - 81, 64]);
+        }
+      });
+    }
+
+    function opening(t) {
+      const scale = p.canvas.width / 1280;
+      const height = p.canvas.height / scale;
+      p.setTransform(scale, 0, 0, scale, 0, 0);
+      const tall = cap((height - 720) / 1170);
+      const titleY = height / 2 + 69 + 125 * tall;
+      const bannerY = titleY - 159 - 84 * tall;
+      const size = .71 + .99 * tall;
+      const keyY = bannerY - size * 153;
+      arena(t, height, titleY - 88);
+      burst(t - .75, keyY);
+      const push = cap(1 - Math.abs(t - .75) * 10);
+      buzzer(640, keyY, size * (.78 + .22 * back(t / .44)), push);
+      block(640, keyY - size * 105, size * back((t - .75) / .2), 0, () => {
+        bolt(0, -57, .93, .1);
+        for (const side of [-1, 1]) block(108 * side, -28, 1, side * .66, () =>
+          rect(-11, -32, 22, 64, lemon, 3, navy, 3));
+      });
+      quizBanner(t, bannerY, 1 + .37 * tall);
+      titleLetters(t, titleY);
+      for (const side of [-1, 1]) {
+        const at = side < 0 ? .865 : .98;
+        const pulse = 30 * sin(Math.PI * cap((t - at) / .32));
+        star(640 + side * 513, titleY - side * 122, back((t - at) / .24) * 22 + pulse, white, .16);
+      }
+      block(640, titleY + 200 + 72 * tall, back((t - .87) / .31) * (1 + .49 * tall), 0, () => {
+        label('ひらめきは、指先に。', 9, 0, 41, white, navy, 6);
+        for (const side of [-1, 1]) star(239 * side, -2, 14, lemon);
+      });
     }
 
     function question(t, { number }) {
@@ -418,7 +579,7 @@
       p.lineJoin = 'round';
       p.textAlign = 'center';
       p.textBaseline = 'middle';
-      beams(time, scene);
+      if (scene !== 'opening') beams(time, scene);
       scenes[scene](time, data);
       p.restore();
     };

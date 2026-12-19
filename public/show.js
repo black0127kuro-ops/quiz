@@ -22,6 +22,15 @@
     }
     function play(cue, ms, data = {}, offset = 0, done) {
       clear();
+      // The title has a vertical composition. Keep the original 16:9 stage
+      // for the next question, even on a phone or a 4:3 projector.
+      if (size === 'full') {
+        const tall = cue === 'opening' && innerHeight > innerWidth * 9 / 16;
+        const width = tall ? Math.max(720, Math.min(1280, Math.round(innerWidth * devicePixelRatio))) : 1280;
+        const height = tall ? Math.round(width * Math.min(2.6, innerHeight / innerWidth)) : 720;
+        if (canvas.width !== width) canvas.width = width;
+        if (canvas.height !== height) canvas.height = height;
+      }
       const start = performance.now() - offset;
       canvas.dataset.cue = cue;
       canvas.hidden = false;
@@ -32,12 +41,12 @@
         if (!still.matches) frame = requestAnimationFrame(draw);
         else if (cue === 'countdown') timer = setTimeout(draw, 1000 - elapsed % 1 * 1000);
       };
-      draw();
       // Keep the deadline separate from the draw cycle (background tabs can pause RAF).
       end = setTimeout(() => {
         clear();
         if (done) done();
       }, ms);
+      draw();
     }
     return {
       get cue() { return canvas.dataset.cue; },

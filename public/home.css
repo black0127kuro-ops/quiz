@@ -127,7 +127,6 @@
  .entry-nav svg { display: none; }
  .entry-nav { gap: 12px; }
  .entry-nav a { font-size: 12px; }
- .entry-page .site-header-inner { flex-wrap: wrap; }
  .field small { font-size: 12px; }
 }
 @media (max-width: 340px) {

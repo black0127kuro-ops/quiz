@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 692 152">
+  <title>クイズハヤオシア</title>
+  <g transform="translate(0 4)">
+  <path fill="#ffb819" d="M76 0h23L84 17h10L66 40l5-18H60zM20 17l14-7 16 26-10 5zm83 23 18-24 12 10-24 21z"/>
+  <path fill="#111e45" stroke="#fff" stroke-width="5" stroke-linejoin="round" d="M4 99q0-12 17-19h102q17 7 17 19v13c0 38-136 38-136 0z"/>
+  <path fill="#445bd7" d="M14 104c17 18 97 20 116 0-10 25-106 25-116 0"/>
+  <path fill="#ffd43e" d="M57 125q15 2 30 0l-2 7H59z"/>
+  <path fill="#f43a27" stroke="#111e45" stroke-width="7" d="M19 89C21 20 123 20 125 89c0 30-106 30-106 0Z"/>
+  <path fill="#b91322" d="M22 89q48 20 98-13l2 13c0 25-100 25-100 0"/>
+  <path fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" d="M40 77q4-12 17-17"/>
+  </g>
+  <g transform="translate(174 50) skewX(-10)" fill="#fff">
+    <path transform="translate(0)" d="M19 8H46C45 48 39 72 21 98L-3 84C12 62 18 38 19 8ZM55 8H82L103 91L74 97Z"/>
+    <path transform="translate(104)" d="M15 7L41 2L46 21L97 13C96 39 88 56 72 71L52 58Q62 49 65 40L51 43L63 94L36 99L24 47L2 51L-3 28L19 25Z"/>
+    <path transform="translate(208)" d="M3 18H55V3H82V18H98V41H82V80Q82 98 63 98H42L37 75H52Q55 75 55 71V57Q41 76 13 90L-2 69Q24 58 39 41H3Z"/>
+    <path transform="translate(312)" d="M9 72C46 70 64 55 75 20L99 32C86 75 59 95 16 98ZM12 24L18 2L55 10L48 33ZM3 54L9 32L46 40L39 63Z"/>
+    <path transform="translate(416)" d="M3 6H99Q98 53 57 67L52 57Q46 84 19 100L0 81Q27 67 27 36H54L53 44Q64 40 69 29H3Z"/>
+  </g>
+  <g transform="translate(365 0) skewX(-10) scale(.44)" fill="#fff">
+    <path transform="translate(0)" d="M32 2H58L54 14H97C94 60 69 88 22 99L12 77C45 71 62 58 68 35H44Q34 51 15 62L1 44Q23 30 32 2Z"/>
+    <path transform="translate(107)" d="M4 46C31 39 58 23 75 1L98 13Q84 32 67 43V98H40V59Q27 65 12 68Z"/>
+    <path transform="translate(214)" d="M5 12H62L69 27H89Q83 46 71 60L99 81L81 99L54 76Q36 91 12 99L0 78Q40 66 57 34H5ZM62 0H76L86 21H72ZM82 0H96L106 21H92Z"/>
+  </g>
+  <g fill="#ffda42">
+    <path d="M177 16H345L342 30H200ZM519 16H690L664 30H516Z"/>
+    <path transform="translate(486 50) skewX(-10)" d="M12 24L18 2L55 10L48 33ZM3 54L9 32L46 40L39 63Z"/>
+  </g>
+</svg>

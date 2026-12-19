@@ -3,7 +3,7 @@
 
   if (new URLSearchParams(location.search).get('from') === 'guide') {
     const help = document.querySelector('.help-link');
-    help.href = '/guide#audience';
+    help.href = '/guide#music';
     help.textContent = '← 使い方に戻る';
   }
 
@@ -26,6 +26,16 @@
   const reduce = byId('reduce');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const sound = new Audio();
+  let ctx;
+  const music = QuizMusic.mount(byId('music-controls'), {
+    preview: true,
+    context() {
+      const Context = window.AudioContext || window.webkitAudioContext;
+      if (!ctx && Context) ctx = new Context();
+      return ctx;
+    },
+    onStart() { if (playing) pause(); }
+  });
   const number = i => String(i + 1).padStart(2, '0');
   const total = scenes.reduce((sum, scene) => sum + scene.duration, 0);
   const buttons = scenes.map((scene, i) => {
@@ -57,7 +67,7 @@
     const label = scenes[index].label;
     play.classList.toggle('playing', playing);
     play.querySelector('span').textContent = playing ? '一時停止' : elapsed && elapsed < scenes[index].duration ? '再開' : '再生';
-    playAll.querySelector('span').textContent = sequence && elapsed < scenes[index].duration ? '連続再生を停止' : 'すべて再生';
+    playAll.querySelector('span').textContent = sequence && elapsed < scenes[index].duration ? '連続再生を停止' : '演出を連続再生';
     byId('now').textContent = number(index) + '　' + label;
     stage.setAttribute('aria-label', index === 0 ? 'クイズハヤオシアの' + label : label);
     buttons.forEach((button, i) => {
@@ -109,6 +119,7 @@
   }
 
   function resume() {
+    if (music.active) music.stop();
     const id = ++attempt;
     if (!silent && !sound.ended) {
       sound.play().catch(() => {
@@ -132,6 +143,7 @@
     lastPicture = null;
     byId('error').hidden = true;
     sound.src = '/se/' + number(index) + '-' + scenes[index].key + '.wav';
+    sound.volume = .8 * QuizMusic.effects[scenes[index].key];
     resume();
   }
 
@@ -155,7 +167,8 @@
   mute.addEventListener('click', () => {
     sound.muted = !sound.muted;
     mute.setAttribute('aria-pressed', String(sound.muted));
-    mute.title = sound.muted ? '音を出す' : '消音';
+    mute.title = sound.muted ? '演出の音を出す' : '演出を消音';
+    mute.setAttribute('aria-label',mute.title);
   });
   reduce.addEventListener('change', paint);
   function syncMotion() {
@@ -166,6 +179,7 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && playing) pause();
   });
+  window.addEventListener('pagehide', pause);
   updateControls();
   syncMotion();
 })();

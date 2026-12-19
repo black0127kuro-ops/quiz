@@ -13,6 +13,16 @@
       });
     }
   }
+  const sampler = document.getElementById('button-sampler');
+  for (const skin of QuizBuzzerArt.skins) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.append(QuizBuzzerArt.create(skin.id), skin.label);
+    const press = bindBuzzerPress(button);
+    button.addEventListener('pointerdown', event => { if (event.isPrimary && event.button === 0) press(event); });
+    button.addEventListener('click', event => { if (!event.detail) press(event); });
+    sampler.append(button);
+  }
   const list = document.getElementById('items-guide-table');
   const choice = document.getElementById('animation-choice');
   const use = document.getElementById('preview-use');
@@ -188,7 +198,7 @@
     loading.textContent = '演出を読み込んでいます。';
     theatre.showModal();
     try {
-      film ??= await import('/guide-effects.mjs?v=1');
+      film ??= await import('/guide-effects.mjs?v=motion2');
       if (ticket !== request || !theatre.open) return;
       showScene();
       loading.hidden = true;

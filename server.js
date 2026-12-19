@@ -186,6 +186,8 @@ function makeRoom(hostSocketId) {
     hostId: hostSocketId,
     hostToken: crypto.randomBytes(32).toString('hex'),
     hostExpiry: null,
+    pendingStateTimer: null,
+    lastHostIndex: null,
     players: new Map(), // stable public playerId -> participant, including transient connection information
     teamRule: 'off',
     teamScoring: 'buzz',
@@ -203,6 +205,7 @@ function makeRoom(hostSocketId) {
 
     // ホストが編集中の問題リスト
     questions: [],
+    questionRevision: 0,
     currentIndex: -1,
 
     // 出題進行
@@ -396,7 +399,9 @@ function applyRankTransfer(room, playerId, itemId) {
     target.score -= recipients.length;
     for (const recipient of recipients) recipient.score++;
     const names = recipients.map(p => p.nickname + 'さん').join('・');
-    pushItemFeed(room, target.nickname + 'さんから' + recipients.length + '点を徴収し、' + names + 'に各1点を配りました。');
+    pushItemFeed(room, target.nickname + 'さんから' + recipients.length + '点を徴収し、' + names + 'に各1点を配りました。', {
+      withoutScore: target.nickname + 'さんに「トップ課税」が適用されました。'
+    });
   } else if (itemId === 'swap_leader') {
     [actor.score, target.score] = [target.score, actor.score];
     pushItemFeed(room, actor.nickname + 'さんが「逆転のカード」で' + target.nickname + 'さんと得点を入れ替えました。');
@@ -408,7 +413,13 @@ function applyRankTransfer(room, playerId, itemId) {
       pushItemFeed(room, actor.nickname + 'さんが' + target.nickname + 'さんから' + amount + '点を奪いました。');
     }
   }
-  emitItemAnimation(room, itemId, playerId, 'activate', itemId === 'steal_stealth' ? playerId : room.code);
+  if (itemId === 'steal_stealth') {
+    emitItemAnimation(room, itemId, playerId, 'activate', playerId);
+  } else {
+    const details = { targetId: target.id };
+    if (recipients && room.showScoreToPlayers) details.amount = recipients.length;
+    emitItemAnimation(room, itemId, playerId, 'activate', room.code, details);
+  }
 }
 
 function pickGrantCandidates(room, mode) {
@@ -453,7 +464,6 @@ function grantItemToPlayer(room, socketId, itemId) {
   });
   io.to(socketId).emit('itemGranted', { itemId, itemName: def.name, nickname: p.nickname });
   emitItemInventory(room, socketId);
-  emitHostItemState(room);
   return { ok: true, socketId, itemId, nickname: p.nickname };
 }
 
@@ -476,9 +486,9 @@ function refundQueuedItem(room, playerId, itemId) {
   if (room.itemExclusiveHolds.get(group)?.userId === playerId) room.itemExclusiveHolds.delete(group);
 }
 
-function emitItemAnimation(room, itemId, actorId, phase = 'activate', recipients = room.code) {
+function emitItemAnimation(room, itemId, actorId, phase = 'activate', recipients = room.code, details = {}) {
   io.to(recipients).emit('itemAnimation', {
-    itemId, phase, actorId, actorName: room.players.get(actorId).nickname
+    itemId, phase, actorId, actorName: room.players.get(actorId).nickname, ...details
   });
 }
 
@@ -787,22 +797,34 @@ function publicState(room, forHost = false) {
   };
 }
 
-// ホストには問題リスト（answer含む）も渡す
-function hostExtraState(room) {
-  // 問題リスト本体は host:setQuestions の ack で同期（毎回の上書きで配点等が消えるのを防ぐ）
-  return { currentIndex: room.currentIndex };
+// A classroom may join, disconnect, or submit within a single frame. Apply every
+// action immediately but share one snapshot. A turn change always flushes first.
+function queueStateBroadcast(room) {
+  Teams.refreshRepresentatives(room);
+  if (room.pendingStateTimer) return;
+  room.pendingStateTimer = setTimeout(() => {
+    room.pendingStateTimer = null;
+    if (rooms.get(room.code) === room) broadcastState(room);
+  }, 20);
+}
+
+function emitHostState(room) {
+  if (!room.hostId) return;
+  io.to(room.hostId).emit('state', publicState(room, true));
+  if (room.lastHostIndex !== room.currentIndex) {
+    room.lastHostIndex = room.currentIndex;
+    io.to(room.hostId).emit('host:state', { currentIndex: room.currentIndex });
+  }
 }
 
 function broadcastState(room) {
+  clearTimeout(room.pendingStateTimer);
+  room.pendingStateTimer = null;
   Teams.refreshRepresentatives(room);
   const audience = io.to(room.code);
   if (room.hostId) audience.except(room.hostId).emit('state', publicState(room));
   else audience.emit('state', publicState(room));
-  if (room.hostId) {
-    io.to(room.hostId).emit('state', publicState(room, true));
-    io.to(room.hostId).emit('host:state', hostExtraState(room));
-    emitHostItemState(room);
-  }
+  emitHostState(room);
 }
 
 // ----------------------------------------------------------------------
@@ -810,7 +832,7 @@ function broadcastState(room) {
 // ----------------------------------------------------------------------
 function clearRevealTimer(room) {
   if (room.revealTimer) {
-    clearInterval(room.revealTimer);
+    clearTimeout(room.revealTimer);
     room.revealTimer = null;
   }
   if (room.pendingRevealTimer) {
@@ -831,14 +853,24 @@ function startReveal(room) {
   if (room.questionStartedAt === null) {
     room.questionStartedAt = Date.now();
   }
+  // Anchor each segment to its clock. A busy event loop should not consume
+  // seconds of the race's answer window by accumulating one late tick per letter.
+  const start = Date.now();
+  const initial = room.revealIndex;
+  const step = Math.max(20, room.revealSpeed);
+  const schedule = index => {
+    room.revealTimer = setTimeout(tick, start + (index - initial) * step - Date.now());
+  };
   const tick = () => {
-    if (!rooms.has(room.code)) return;
-    if (room.revealIndex < room.question.length) {
-      room.revealIndex += 1;
-      io.to(room.code).emit('reveal', {
-        index: room.revealIndex,
-        char: room.question[room.revealIndex - 1]
-      });
+    if (rooms.get(room.code) !== room) return;
+    const due = Math.min(room.question.length, initial + Math.floor((Date.now() - start) / step));
+    let end = due;
+    if (end < room.question.length && /[\uD800-\uDBFF]/.test(room.question[end - 1]) &&
+        /[\uDC00-\uDFFF]/.test(room.question[end])) end--;
+    if (end > room.revealIndex) {
+      const char = room.question.slice(room.revealIndex, end);
+      room.revealIndex = end;
+      io.to(room.code).emit('reveal', { index: end, char });
     }
     if (room.revealIndex >= room.question.length) {
       clearRevealTimer(room);
@@ -848,9 +880,9 @@ function startReveal(room) {
         scheduleAutoAdvance(room);
       }
       broadcastState(room);
-    }
+    } else schedule(due + 1);
   };
-  room.revealTimer = setInterval(tick, Math.max(20, room.revealSpeed));
+  schedule(initial + 1);
   broadcastState(room);
 }
 
@@ -1036,9 +1068,23 @@ function startRace(room) {
   const revealEnd = room.questionStartedAt + Math.max(20, room.revealSpeed) * room.question.length;
   race.deadline = revealEnd + roundAnswerMs(room);
   for (const id of race.roster) race.deadlines[id] = revealEnd + playerAnswerMs(room, id);
-  room.answerTimer = setTimeout(() => {
-    if (room.race === race && rooms.has(room.code)) finishRace(room);
-  }, race.deadline - Date.now());
+  // An item can shorten just some contestants' windows. Reconcile eligibility
+  // at each distinct cutoff, not only at the nominal end of the question.
+  const cutoffs = [...new Set([...Object.values(race.deadlines), race.deadline])].sort((a, b) => a - b);
+  function schedule() {
+    const cutoff = cutoffs[0];
+    room.answerTimer = setTimeout(() => {
+      if (room.race !== race || room.questionSettled || rooms.get(room.code) !== room) return;
+      const now = Date.now();
+      if (now < cutoff) return schedule();
+      Teams.refreshRepresentatives(room);
+      if (now >= race.deadline || !Teams.pendingAnswers(room, now)) return finishRace(room);
+      cutoffs.shift();
+      schedule();
+      broadcastState(room);
+    }, cutoff - Date.now());
+  }
+  schedule();
 }
 
 function finishRace(room) {
@@ -1069,7 +1115,7 @@ function submitRaceEntry(room, playerId, { qNumber, answerDeadline, value }, ack
     room.buzzes.push({ socketId: playerId, teamId: player.teamId, nickname: player.nickname,
       time: (now - room.questionStartedAt) / 1000, points });
   }
-  if ([...room.players.values()].some(p => Teams.canAnswer(room, p, now))) broadcastState(room);
+  if (Teams.pendingAnswers(room, now)) queueStateBroadcast(room);
   else finishRace(room);
   ack({ ok: true, correct });
 }
@@ -1087,7 +1133,7 @@ function startAnswerCountdown(room, socketId) {
   broadcastState(room);
   room.answerTimer = setTimeout(() => {
     handleIncorrect(room, true);
-  }, answerMs);
+  }, room.answerDeadline - Date.now());
 }
 
 function pickNextAnswerer(room) {
@@ -1261,6 +1307,7 @@ function attachHost(socket, room, ack) {
   clearTimeout(room.hostExpiry);
   room.hostExpiry = null;
   room.hostId = socket.id;
+  room.lastHostIndex = null;
   socket.join(room.code);
   socket.data = { role: 'host', roomCode: room.code };
   ack({
@@ -1268,14 +1315,17 @@ function attachHost(socket, room, ack) {
     code: room.code,
     hostToken: room.hostToken,
     questions: room.questions,
+    questionRevision: room.questionRevision,
     currentIndex: room.currentIndex,
     activeQuestion: room.activeQuestion
   });
   broadcastState(room);
+  emitHostItemState(room);
 }
 
 function closeRoom(room) {
   clearTimeout(room.hostExpiry);
+  clearTimeout(room.pendingStateTimer);
   for (const p of room.players.values()) clearTimeout(p.expiry);
   clearRevealTimer(room);
   clearAnswerTimer(room);
@@ -1305,13 +1355,16 @@ function removePlayer(room, playerId) {
   if (room.answeringId === playerId) {
     stopAnswerCountdown(room);
     const next = pickNextAnswerer(room);
-    if (next) startAnswerCountdown(room, next);
-    else {
-      sendExplanation(room);
-      scheduleAutoAdvance(room);
-    }
+    if (next) return startAnswerCountdown(room, next);
+    sendExplanation(room);
+    scheduleAutoAdvance(room);
+    return broadcastState(room);
   }
-  broadcastState(room);
+  if (room.race?.deadline && !room.questionSettled) {
+    Teams.refreshRepresentatives(room);
+    if (!Teams.pendingAnswers(room, Date.now())) return finishRace(room);
+  }
+  queueStateBroadcast(room);
 }
 
 function findReturningPlayer(room, token) {
@@ -1423,7 +1476,8 @@ io.on('connection', (socket) => {
       answerMs: playerAnswerMs(room, id)
     } : null;
     ack({ ok: true, code: room.code, nickname: p.nickname, playerId: id, playerToken: p.token, itemEffects });
-    broadcastState(room);
+    queueStateBroadcast(room);
+    socket.emit('state', publicState(room));
     emitItemInventory(room,id);
     emitItemHistory(room, id);
   });
@@ -1498,10 +1552,24 @@ io.on('connection', (socket) => {
   });
 
   // --- 問題リスト操作（ホスト） ---
-  socket.on('host:setQuestions', ({ code, questions }, ack) => {
+  socket.on('host:setQuestions', ({ code, questions, compact, baseRevision }, ack) => {
     const room = resolveHostRoom(socket, code);
     if (!room) return ack && ack({ ok: false, error: 'not_host' });
+    if (baseRevision !== undefined && baseRevision !== room.questionRevision) {
+      return ack({ ok: false, error: 'stale_list', message: '別の画面で問題が更新されました。再接続して確認してください。' });
+    }
     if (!Array.isArray(questions)) return ack({ ok: false, error: 'invalid_questions' });
+    // The host can reference images already stored in this room. Resolve by
+    // stable question ID before validation, even if the list was reordered.
+    const originals = new Map(room.questions.map(q => [q.id, q.format]));
+    for (const [index, question] of questions.entries()) {
+      const format = question?.format;
+      if (format?.type !== 'point' || format.reuseImage !== true || Object.hasOwn(format, 'image')) continue;
+      const original = originals.get(question.id);
+      if (original?.type !== 'point' || !original.image) return ack({ ok: false, error: 'missing_image' });
+      const { reuseImage, ...fields } = format;
+      questions[index] = { ...question, format: { ...fields, image: original.image } };
+    }
     const sizeError = AnswerFormats.setSizeError(questions);
     if (sizeError) return ack({ ok: false, error: 'set_too_large', message: sizeError });
     for (const [index, q] of questions.entries()) {
@@ -1509,7 +1577,12 @@ io.on('connection', (socket) => {
       if (message) return ack({ ok: false, error: 'invalid_format', message, index });
     }
     const selected = room.activeQuestion || room.questions[room.currentIndex];
+    const beforeIndex = room.currentIndex;
+    const beforeLength = room.question.length;
+    const beforeTotal = room.questions.length;
+    const beforeDeadline = room.autoAdvanceDeadline;
     room.questions = sanitizeQuestions(questions, room.questions);
+    room.questionRevision++;
     if (selected) {
       room.currentIndex = room.questions.findIndex(q => q.id === selected.id);
       if (!room.activeQuestion) {
@@ -1518,8 +1591,15 @@ io.on('connection', (socket) => {
       }
       if (room.autoAdvanceDeadline && nextQuestionIndex(room) < 0) clearAutoAdvance(room);
     }
-    if (typeof ack === 'function') ack({ ok: true, questions: room.questions });
-    broadcastState(room);
+    ack(compact === true ? { ok: true, ...(baseRevision !== undefined ? { questionRevision: room.questionRevision } : {}) }
+      : { ok: true, questions: room.questions });
+    if (beforeIndex !== room.currentIndex || beforeLength !== room.question.length ||
+        beforeTotal !== room.questions.length || beforeDeadline !== room.autoAdvanceDeadline) {
+      broadcastState(room);
+    } else {
+      // Draft edits may change the next playable question, but are private to the host.
+      emitHostState(room);
+    }
   });
 
   socket.on('host:loadSet', ({ code }, ack) => {
@@ -1592,10 +1672,10 @@ io.on('connection', (socket) => {
   });
 
   // 自由入力で出題（保存しない単発）
-  socket.on('host:setQuestionText', ({ code, text }, ack) => {
-    const room = resolveHostRoom(socket, code);
-    if (!room) return ack && ack({ ok: false, error: 'not_host' });
-    if (room.race && !room.questionSettled) return ack({ ok: false, error: 'busy' });
+  socket.on('host:setQuestionText', (snapshot, ack) => {
+    const room = resolveProgressRoom(socket, snapshot, ack);
+    if (!room) return;
+    const { text } = snapshot;
     clearPublishedAnswers(room);
     room.question = String(text || '').slice(0, 2000);
     room.revealIndex = 0;
@@ -1674,7 +1754,9 @@ io.on('connection', (socket) => {
 
   socket.on('host:correct', ({ code, answeringId, answerDeadline } = {}) => {
     const room = resolveHostRoom(socket, code);
-    if (room?.answerFormat?.type === 'oral' && isCurrentAnswer(room, answeringId, answerDeadline)) handleCorrect(room);
+    if (room?.answerFormat?.type !== 'oral' || !isCurrentAnswer(room, answeringId, answerDeadline)) return;
+    if (Date.now() >= room.answerDeadline) handleIncorrect(room, true);
+    else handleCorrect(room);
   });
 
   socket.on('host:grantItem', ({ code, mode = 'random', itemId, targetSocketId } = {}, ack) => {
@@ -1715,7 +1797,9 @@ io.on('connection', (socket) => {
   });
   socket.on('host:wrong', ({ code, answeringId, answerDeadline } = {}) => {
     const room = resolveHostRoom(socket, code);
-    if (room?.answerFormat?.type === 'oral' && isCurrentAnswer(room, answeringId, answerDeadline)) handleIncorrect(room, false);
+    if (room?.answerFormat?.type === 'oral' && isCurrentAnswer(room, answeringId, answerDeadline)) {
+      handleIncorrect(room, Date.now() >= room.answerDeadline);
+    }
   });
 
   // The host can cue the room once everyone is ready, without starting the question timer.
@@ -1751,9 +1835,9 @@ io.on('connection', (socket) => {
   });
 
   // もう一度クイズ（部屋を解散せずスコア・出題済をリセット）
-  socket.on('host:replayQuiz', ({ code } = {}, ack) => {
-    const room = resolveHostRoom(socket, code);
-    if (!room) return ack && ack({ ok: false, error: 'not_host' });
+  socket.on('host:replayQuiz', (snapshot, ack) => {
+    const room = resolveProgressRoom(socket, snapshot, ack);
+    if (!room) return;
     clearRevealTimer(room);
     clearAnswerTimer(room);
     clearAutoAdvance(room);
@@ -1897,6 +1981,7 @@ io.on('connection', (socket) => {
       if (!p || p.socketId !== socket.id) return;
       p.socketId = null;
       p.expiry = setTimeout(() => removePlayer(room,playerId), RECONNECT_GRACE_MS);
+      return queueStateBroadcast(room);
     } else return;
     broadcastState(room);
   });

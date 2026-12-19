@@ -4,28 +4,30 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#ffffff">
-  <title>演出と効果音｜クイズハヤオシア</title>
+  <title>演出と音楽・効果音｜クイズハヤオシア</title>
   <link rel="icon" href="/signal.svg?v=2" type="image/svg+xml">
   <link rel="stylesheet" href="/theme.css?v=hayaoshia">
-  <link rel="stylesheet" href="/showcase.css">
+  <link rel="stylesheet" href="/music.css?v=1">
+  <link rel="stylesheet" href="/showcase.css?v=studio1">
   <script defer src="/lettering.js"></script>
-  <script defer src="/show-art.js?v=hayaoshia2"></script>
-  <script defer src="/showcase.js?v=hayaoshia2"></script>
+  <script defer src="/show-art.js?v=studio3"></script>
+  <script defer src="/music.js?v=1"></script>
+  <script defer src="/showcase.js?v=studio1"></script>
 </head>
 <body>
   <a class="skip-link" href="#scenes">シーンを選ぶ</a>
   <header class="site-header">
     <div class="site-header-inner">
       <a class="brand" href="/" aria-label="クイズハヤオシア トップ"><img class="brand-type" src="/hayaoshia.svg" width="692" height="152" alt="クイズハヤオシア"></a>
-      <a class="help-link" href="/guide"><span aria-hidden="true">?</span>使い方</a>
+      <a class="help-link" href="/">← トップに戻る</a>
     </div>
   </header>
   <main>
     <header class="gallery-title">
-      <h1>演出と効果音</h1>
+      <h1>演出と音楽・効果音</h1>
       <button id="play-all" type="button" class="btn">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h17M3 12h9M3 18h6"/><path fill="currentColor" d="M16 11v10l7-5z"/></svg>
-        <span>すべて再生</span>
+        <span>演出を連続再生</span>
       </button>
     </header>
     <div class="gallery">
@@ -55,6 +57,7 @@
       </div>
       <div id="scenes" role="group" aria-label="シーンを選んで再生"></div>
     </div>
+    <section id="music-controls" aria-label="BGMの試聴"></section>
     <noscript>演出を再生するには、ブラウザの JavaScript を有効にしてください。</noscript>
   </main>
 </body>

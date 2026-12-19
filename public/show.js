@@ -12,11 +12,13 @@
     canvas.width = size === 'full' ? 1280 : 640;
     canvas.height = canvas.width * 9 / 16;
     parent.prepend(canvas);
-    let frame, timer, end;
+    let frame, timer, end, resize;
     function clear() {
       cancelAnimationFrame(frame);
       clearTimeout(timer);
       clearTimeout(end);
+      if (resize) window.removeEventListener('resize', resize);
+      resize = null;
       canvas.hidden = true;
       delete canvas.dataset.cue;
     }
@@ -24,15 +26,18 @@
       clear();
       // The title has a vertical composition. Keep the original 16:9 stage
       // for the next question, even on a phone or a 4:3 projector.
-      if (size === 'full') {
+      function fit() {
+        if (size !== 'full') return;
         const tall = cue === 'opening' && innerHeight > innerWidth * 9 / 16;
         const width = tall ? Math.max(720, Math.min(1280, Math.round(innerWidth * devicePixelRatio))) : 1280;
         const height = tall ? Math.round(width * Math.min(2.6, innerHeight / innerWidth)) : 720;
         if (canvas.width !== width) canvas.width = width;
         if (canvas.height !== height) canvas.height = height;
       }
+      fit();
       const start = performance.now() - offset;
       canvas.dataset.cue = cue;
+      canvas.style.setProperty('--cue-ms', ms + 'ms');
       canvas.hidden = false;
       const draw = () => {
         const elapsed = (performance.now() - start) / 1000;
@@ -41,6 +46,10 @@
         if (!still.matches) frame = requestAnimationFrame(draw);
         else if (cue === 'countdown') timer = setTimeout(draw, 1000 - elapsed % 1 * 1000);
       };
+      if (size === 'full' && cue === 'opening') {
+        resize = () => { fit(); if (still.matches) QuizArt.draw(canvas, cue, 1.2, data); };
+        window.addEventListener('resize', resize);
+      }
       // Keep the deadline separate from the draw cycle (background tabs can pause RAF).
       end = setTimeout(() => {
         clear();

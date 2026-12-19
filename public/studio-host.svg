@@ -1,4 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 338 322">
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      .look { transform-origin: 143px 242px; animation: look 6.5s ease-in-out infinite; }
+      .eyes { transform-origin: 173px 145px; animation: blink 6.5s ease-in-out infinite; }
+      .wing { transform-origin: 95px 315px; animation: greet 2.2s .2s ease-in-out; }
+      .pupils { animation: glance 6.5s ease-in-out infinite; }
+      @keyframes look { 0%,27%,66%,100% { transform: none } 15% { transform: rotate(3deg) translateY(-4px) } 48% { transform: rotate(-1.8deg) } }
+      @keyframes blink { 0%,21%,24%,78%,82%,100% {transform: none} 22.5%,80% {transform:scaleY(.075)} }
+      @keyframes glance { 0%,10%,34%,100% {transform: none} 14%,30% {transform:translate(-7px,-3px)} }
+      @keyframes greet { 0%,75%,100% {transform: none} 13%,41% {transform:rotate(14deg) translateY(-10px)} 28%,56% {transform:rotate(-4deg) translateY(-4px)} }
+    }
+  </style>
   <defs>
     <linearGradient id="gold" x2=".3" y2=".95"><stop stop-color="#fff481"/><stop offset=".45" stop-color="#ffdb39"/><stop offset="1" stop-color="#ffab24"/></linearGradient>
     <linearGradient id="blue" x1=".05" x2=".5" y2=".97"><stop stop-color="#6686ff"/><stop offset="1" stop-color="#2941bd"/></linearGradient>
@@ -12,19 +24,21 @@
     <path d="M110 252Q181 224 191 331h-81Z" fill="#fff9eb"/>
     <path d="m141 265 21-6 15 14-15 20-21-9Z" fill="#e84227"/>
     <path d="m153 290 13-5 21 39-30 7Z" fill="#fc553b"/>
-    <g transform="rotate(-11 140 165)">
+    <g class="look"><g transform="rotate(-11 140 165)">
       <path d="M197 129Q238 100 253 129L255 183Q251 207 218 205Z" fill="#111d49"/>
       <path d="M43 121Q47 37 133 36Q223 35 244 123" fill="none" stroke-width="23"/>
       <path d="M41 121Q47 37 133 35Q220 33 244 120" stroke="#5671c4" fill="none" stroke-width="7"/>
       <path d="M39 169Q38 81 107 63Q70 33 89 22Q101 13 128 42Q125 9 142 10Q158 9 153 44Q177 22 186 34Q192 44 167 60Q244 75 245 168Q265 244 157 253Q49 259 39 169Z" fill="url(#gold)"/>
       <path d="M69 181Q93 218 152 216Q232 213 245 171Q255 235 158 250Q84 251 69 181Z" fill="#f7a82b" stroke="none"/>
       <path d="M68 140Q86 88 127 79" stroke="#fff68a" fill="none" stroke-width="8"/>
+      <g class="eyes">
       <g fill="white">
         <ellipse cx="144" cy="144" rx="28" ry="36"/>
         <ellipse cx="206" cy="141" rx="23" ry="31"/>
       </g>
-      <g fill="#101d49" stroke="none"><ellipse cx="153" cy="149" rx="15" ry="24"/><ellipse cx="213" cy="146" rx="13" ry="21"/></g>
+      <g class="pupils"><g fill="#101d49" stroke="none"><ellipse cx="153" cy="149" rx="15" ry="24"/><ellipse cx="213" cy="146" rx="13" ry="21"/></g>
       <g fill="white" stroke="none"><circle cx="157" cy="138" r="6"/><circle cx="217" cy="136" r="5"/></g>
+      </g></g>
       <path d="M153 180Q178 252 220 177Z" fill="#661d33"/>
       <path d="M171 204Q184 193 202 205Q188 220 171 204Z" stroke="none" fill="#ff7761"/>
       <path d="M145 175Q175 143 225 173Q201 193 145 175Z" fill="#ff8426"/>
@@ -38,9 +52,12 @@
       <path d="M45 200Q51 232 125 217" fill="none" stroke-width="9"/>
       <rect x="111" y="205" width="30" height="19" rx="9" fill="#344980"/>
     </g>
+    </g>
+    <g class="wing">
     <path d="M61 294Q92 269 109 313l9 23H35Z" fill="url(#blue)"/>
     <path d="M45 310Q3 292 18 255Q23 242 47 248Q41 223 56 222Q65 220 91 242Q104 207 117 226Q135 258 105 298L86 316Z" fill="url(#gold)"/>
     <path d="M82 291Q108 273 117 295L131 326H66Z" fill="#edf5ff"/>
     <path d="M39 265Q51 270 54 278m23-28 9 14" fill="none" stroke="#eea72d"/>
+    </g>
   </g>
 </svg>

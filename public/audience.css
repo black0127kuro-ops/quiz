@@ -304,3 +304,17 @@ html:has(.audience-page) { background: #0c132c; }
   [data-view="entry"] .welcome-visual { width: min(60%, 23dvh); }
   [data-view="entry"] .welcome { padding: 18px; }
 }
+
+#aud-invite { display: none; }
+@media (min-width: 840px) and (min-height: 480px) {
+  [data-view="waiting"] #lobby:has(#aud-invite:not([hidden])) {
+    display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto auto;
+    align-items: center; justify-content: center; column-gap: min(3.2vw, 6dvh);
+  }
+  #aud-invite:not([hidden]) { display: grid; grid-column: 2; grid-row: 1/4; gap: .42em; font-size: clamp(15px,1.45vw,36px); font-weight: 750; }
+  #aud-invite img { width: min(17vw,31dvh); height: auto; border-radius: 6%; }
+  #lobby:has(#aud-invite:not([hidden])) #join-code { font-size: min(12vw,20dvh); }
+  #lobby:has(#aud-invite:not([hidden])) #site-address { overflow-wrap: anywhere; }
+  #lobby:has(#aud-invite:not([hidden])) #team-rule { grid-column: 1/-1; }
+  [data-view="waiting"] .welcome:has(#aud-invite:not([hidden])) .welcome-visual { width: min(64%,36dvh); }
+}

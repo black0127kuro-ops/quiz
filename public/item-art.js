@@ -2,12 +2,12 @@
 (() => {
   'use strict';
 
-  const navy = '#283746';
-  const cream = '#fff9e9';
-  const brick = '#ac4232';
-  const gold = '#c39b53';
-  const straw = '#eddaab';
-  const shadow = '#c9c2af';
+  const navy = '#122254';
+  const cream = '#fffef5';
+  const brick = '#ec433c';
+  const gold = '#ffb627';
+  const straw = '#ffdf72';
+  const shadow = '#b0bee9';
   const tau = Math.PI * 2;
   const paths = new Map();
   const clamp = n => Math.max(0, Math.min(1, n));
@@ -376,19 +376,51 @@
     ctx.lineCap = 'round';
     ctx.setLineDash([]);
     if (phase === 'use') ticket(ctx, t);
-    illustrations[itemId](ctx, phase === 'use' ? .68 : t, phase);
+    illustrations[itemId](ctx, phase === 'use' ? .1 + .85 * t : t, phase);
     ctx.restore();
   }
 
-  // Reuse a still from the animation in the host's checklist and the player's hand.
+  // Keep the original lightweight illustrations for the hand, settings and
+  // browsers without the extra canvas features used by the animated scenes.
+  let pending, renderScene;
+  function prepare() {
+    if (pending) return pending;
+    if (!window.Path2D?.prototype.roundRect || !window.DOMMatrix ||
+        !window.CanvasRenderingContext2D?.prototype.roundRect) return;
+    pending = import('/guide-effects.mjs?v=motion2')
+      .then(module => { renderScene = module.paintMatch; })
+      .catch(() => { /* The locally drawn illustrations are always available. */ });
+    return pending;
+  }
+  function frame(ctx, event, progress) {
+    const { width, height } = ctx.canvas;
+    if (renderScene) {
+      try {
+        ctx.setTransform(width/640, 0, 0, height/360, 0, 0);
+        renderScene(ctx, event, progress);
+        return;
+      } catch {
+        // Restore clips and transforms if a browser only partially implements Path2D.
+        ctx.canvas.width = width;
+        renderScene = null;
+      }
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    const scale = Math.min(width / 120, height / 64);
+    ctx.setTransform(scale, 0, 0, scale, (width - 120*scale)/2, (height - 64*scale)/2);
+    draw(ctx, event.itemId, progress, event.phase);
+  }
+
   const thumbnails = new Map();
   function icon(itemId) {
     if (!thumbnails.has(itemId)) {
       const canvas = document.createElement('canvas');
-      canvas.width = 120;
-      canvas.height = 64;
+      canvas.width = 180;
+      canvas.height = 96;
       const context = canvas.getContext('2d');
       if (!context) return document.createTextNode('');
+      context.scale(1.5, 1.5);
       draw(context, itemId, .68, 'activate');
       thumbnails.set(itemId, canvas.toDataURL());
     }
@@ -399,5 +431,5 @@
     return image;
   }
 
-  window.QuizItemArt = { draw, icon };
+  window.QuizItemArt = { draw, icon, prepare, frame };
 })();

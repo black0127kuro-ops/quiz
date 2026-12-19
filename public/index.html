@@ -9,11 +9,11 @@
   <link rel="icon" href="/signal.svg?v=2" type="image/svg+xml">
   <link rel="stylesheet" href="/theme.css?v=hayaoshia">
   <link rel="stylesheet" href="/buzzer-art.css">
-  <link rel="stylesheet" href="/home.css?v=hayaoshia">
+  <link rel="stylesheet" href="/home.css?v=rally">
   <script defer src="/socket.io/socket.io.js"></script>
-  <script defer src="/buzzer-art.js"></script>
+  <script defer src="/buzzer-art.js?v=5"></script>
   <script defer src="/buzzer-press.js"></script>
-  <script defer src="/home.js"></script>
+  <script defer src="/home.js?v=rally"></script>
 </head>
 <body class="entry-page">
   <a class="skip-link" href="#main">参加フォームへ</a>
@@ -29,6 +29,7 @@
   <main id="main" class="entry-layout">
     <section aria-labelledby="join-title" class="entry-main">
       <h1 id="join-title">部屋に入る</h1>
+      <div id="return-seats" hidden></div>
       <form id="join-form" novalidate>
         <div class="field">
           <label for="code">部屋番号 <small>司会から聞いた数字4桁</small></label>
@@ -62,7 +63,8 @@
         <p id="practice-feedback" role="status" aria-atomic="true">赤いボタンで練習スタート</p>
       </header>
       <div class="practice-deck">
-        <img class="studio-host" src="/studio-host.svg" alt="">
+        <div class="practice-burst" aria-hidden="true"></div>
+        <img class="studio-host" src="/studio-host.svg?v=2" alt="">
         <button id="practice-buzz" type="button" aria-label="早押しの練習を始める" aria-describedby="practice-feedback"></button>
       </div>
       <div class="practice-stats">

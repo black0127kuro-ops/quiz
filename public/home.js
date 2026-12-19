@@ -29,6 +29,28 @@
     byId('join-notice').textContent = storageMessage;
   }
   if (location.hash === '#host') byId('host-entry').open = true;
+  let expiryTimer;
+  function refreshReturnLinks() {
+    clearTimeout(expiryTimer);
+    const panel = byId('return-seats');
+    panel.replaceChildren();
+    let delay = Infinity;
+    try {
+      for (const role of ['host', 'player']) {
+        const saved = sessionStorage.getItem(role === 'host' ? 'hostRoomCode' : 'playerRoom');
+        if (!/^\d{4}$/.test(saved) || !sessionStorage.getItem(role + 'Token:' + saved)) continue;
+        const remaining = Number(sessionStorage.getItem(role + 'ReturnUntil:' + saved)) - Date.now();
+        if (!(remaining > 0) || (params.has('code') && saved !== code.value)) continue;
+        delay = Math.min(delay, remaining);
+        const link = document.createElement('a');
+        link.href = '/' + role + '?code=' + saved;
+        link.textContent = saved + ' の' + (role === 'host' ? '司会席' : '回答席') + 'に戻る';
+        panel.append(link);
+      }
+    } catch {}
+    panel.hidden = !panel.childElementCount;
+    if (Number.isFinite(delay)) expiryTimer = setTimeout(refreshReturnLinks, delay + 10);
+  }
 
   function checkStorage() {
     try {
@@ -58,6 +80,13 @@
   code.addEventListener('input', event => {
     if (!event.isComposing) formatCode();
     fieldError(code, '');
+    byId('join-notice').textContent = '';
+  });
+  code.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.isComposing && !nick.value.trim() && /^\d{4}$/.test(normalizeCode(code.value))) {
+      event.preventDefault();
+      nick.focus();
+    }
   });
   nick.addEventListener('input', () => fieldError(nick, ''));
   function request(event, payload) {
@@ -143,6 +172,12 @@
   window.addEventListener('pageshow', event => {
     if (event.persisted) setPending(null);
     formatCode();
+    refreshReturnLinks();
+  });
+  window.addEventListener('pagehide', () => {
+    clearTimeout(expiryTimer);
+    socket?.disconnect();
+    socket = null;
   });
 
   // Measure from the first paint of the visual cue. No score leaves this device.
@@ -159,11 +194,35 @@
   } catch { /* Session-only practice is available with storage disabled. */ }
   if (best) byId('practice-best').textContent = seconds(best);
   practice.append(QuizBuzzerArt.create('default'));
+  const quiet = matchMedia('(prefers-reduced-motion: reduce)');
+  const burst = stage.querySelector('.practice-burst');
+  function celebrate() {
+    if (quiet.matches || !burst.animate) return;
+    const colors = ['#ffdb43', '#ff7052', '#7cedff', '#ffffff'];
+    for (let i = 0; i < 36; i++) {
+      const paper = document.createElement('i');
+      paper.style.background = colors[i % 4];
+      burst.append(paper);
+      const vx = ((i * 19 % 37) / 36 - .64) * 110;
+      const vy = -28 - (i * 17 % 38);
+      const frames = Array.from({length: 17}, (_, k) => {
+        const t = k / 16;
+        const x = vx * (1 - Math.exp(-t * 3.2));
+        const y = vy * t * 3 + 170 * t * t;
+        return { transform: 'translate(' + x + 'cqw,' + y + 'cqw) rotate(' + (i * 71 + t * 420) + 'deg) rotateY(' + (t * 760) + 'deg)',
+          opacity: Math.min(1, 5 * (1-t)) };
+      });
+      const animation = paper.animate(frames, { duration: 900 + i % 6 * 86, easing: 'linear' });
+      animation.onfinish = () => paper.remove();
+    }
+  }
 
   function signal(phase, feedback, label = 'もう一度練習する') {
     clearTimeout(timer);
     cancelAnimationFrame(frame);
     stage.dataset.phase = phase;
+    if (phase === 'best') celebrate();
+    if (phase === 'waiting') burst.replaceChildren();
     byId('practice-feedback').textContent = feedback;
     practice.setAttribute('aria-label', label);
   }

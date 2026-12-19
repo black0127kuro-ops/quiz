@@ -124,3 +124,18 @@ body:has(#item-theatre[open]) { overflow: hidden; }
   .theatre-screens figcaption { align-content: start; min-height: 3em; font-size: 12px; }
   .theatre-screens strong { font-size: 11px; }
 }
+
+.button-sampler { margin: 16px 0 24px; }
+.button-sampler figcaption { font-size: 13px; color: var(--muted); margin-top: 10px; }
+#button-sampler { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 8px; }
+#button-sampler button {
+  display: grid; gap: 3px; background: var(--panel); color: var(--text); padding: 9px 5px 12px;
+  align-content: center; border: 1px solid var(--border); border-radius: 12px;
+  font: 700 14px var(--font); touch-action: manipulation;
+}
+#button-sampler button:is(:hover,:focus-visible) { border-color: var(--accent); background: #eef2ff; }
+#button-sampler button.is-pressed { box-shadow: inset 0 3px 8px #121e4414; }
+@media(max-width:540px) {
+  #button-sampler { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  #button-sampler button { font-size:13px; }
+}

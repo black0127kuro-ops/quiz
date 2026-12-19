@@ -1,12 +1,22 @@
 /* eslint-disable no-undef */
 (function () {
-  const socket = io({ transports: ['polling', 'websocket'], reconnection: true });
   const params = new URLSearchParams(location.search);
   const roomCode = params.get('code') || '';
   const tokenKey = 'hostToken:' + roomCode;
-  const hostToken = sessionStorage.getItem(tokenKey);
   const status = document.getElementById('connection-status');
   const workspace = document.getElementById('host-workspace');
+  let hostToken;
+  try { hostToken = sessionStorage.getItem(tokenKey); } catch {}
+  if (!/^\d{4}$/.test(roomCode) || !hostToken || typeof io !== 'function') {
+    status.textContent = typeof io !== 'function'
+      ? '通信の準備ができませんでした。接続を確認してページを再読み込みしてください。'
+      : '部屋を作ったタブで司会席を開いてください。新しい部屋は入口から作れます。';
+    document.getElementById('recovery-link').hidden = false;
+    workspace.hidden = true;
+    return;
+  }
+  const socket = io({ transports: ['polling', 'websocket'], reconnection: true });
+  const invite = QuizInvite.forHost(roomCode, openModal);
   const motion = window.QuizItemMotion.mount(document.querySelector('[data-item-motion]'));
   const formats = window.QuizAnswerFormats;
   const { inTeams, teamOf } = window.QuizHostTeams;
@@ -24,24 +34,68 @@
       return;
     }
     const payload = hostPayload(data);
-    if (typeof ack === 'function') socket.emit(event, payload, ack);
+    if (typeof ack === 'function') socket.timeout(event === 'host:setQuestions' ? 20000 : 8000)
+      .emit(event, payload, (err, result) => ack(err ? {ok: false, error: 'timeout'} : result));
     else socket.emit(event, payload);
   }
-  function isQuestionEditorFocused() {
-    return qEditWrap.contains(document.activeElement);
+  const recoveryKey = 'questionDraft:' + roomCode;
+  let questionRevision = 0;
+  function takeDraft() {
+    try {
+      const draft = JSON.parse(sessionStorage.getItem(recoveryKey));
+      sessionStorage.removeItem(recoveryKey);
+      if (draft?.token === hostToken && draft.until > Date.now() && Array.isArray(draft.questions)) {
+        if (draft.questions.length) draft.questions = QuizSetsStore.validateImport(draft.questions);
+        return draft;
+      }
+    } catch {}
   }
-
-  /** サーバーからの一覧同期（入力中の上書きはしない） */
-  function applyQuestionsFromServer(list, opts = {}) {
-    const incoming = (list || []).map(q => ({ ...q }));
-    if (!opts.force && incoming.length === 0 && questions.length > 0) return;
-    questions = incoming;
-    renderQList();
-    if (!isQuestionEditorFocused() && selectedIdx >= 0 && selectedIdx < questions.length) {
+  async function restoreQuestions(res, restored) {
+    const recovery = takeDraft();
+    const keep = restored && (draftChanged || saving || pendingSave);
+    const previousRevision = keep ? questionRevision : recovery?.revision;
+    const draft = keep ? questions : recovery?.questions;
+    savedQuestions = JSON.parse(JSON.stringify(res.questions));
+    questionRevision = res.questionRevision;
+    if (draft && previousRevision !== questionRevision && JSON.stringify(draft) !== JSON.stringify(savedQuestions)) {
+      const apply = await confirmAction('部屋の問題も更新されています',
+        '部屋にある' + savedQuestions.length + '問を残すか、このタブの下書き' + draft.length + '問で入れ替えるか選んでください。',
+        '下書きに入れ替える', true, '部屋の問題を残す');
+      if (!hostReady) return;
+      if (!apply) {
+        selectedIdx = -1;
+        questions = res.questions;
+        draftChanged = false;
+        loadEditor();
+        renderQList();
+        return;
+      }
+    }
+    if (draft) {
+      if (!keep) {
+        questions = draft;
+        selectedIdx = questions[recovery.index] ? recovery.index : -1;
+        loadEditor();
+        renderQList();
+      }
+      pushQuestions(ok => { if (ok) status.textContent = '入力中だった問題を復元しました。'; });
+    } else {
+      questions = res.questions;
+      if (!questions[selectedIdx]) selectedIdx = -1;
       loadEditor();
+      renderQList();
     }
   }
   function unavailable(message, terminal = false) {
+    clearTimeout(saveTimer);
+    clearTitleOverlay();
+    hideAnswerBanner();
+    hideAutoBanner();
+    document.getElementById('music-shortcut').disabled = true;
+    closeModal('confirm-action');
+    closeModal('modal-sounds');
+    invite.disabled = true;
+    closeModal('invite-dialog');
     teamUI.unavailable();
     hideRaceBanner();
     finishOrder(false);
@@ -56,36 +110,59 @@
     document.getElementById('recovery-link').hidden = !terminal;
     document.getElementById('audience-link').hidden = true;
     if (terminal) {
+      try {
+        if (sessionStorage.getItem('hostRoomCode') === roomCode) sessionStorage.removeItem('hostRoomCode');
+        sessionStorage.removeItem(tokenKey);
+        sessionStorage.removeItem(recoveryKey);
+      } catch {}
       workspace.hidden = true;
       document.querySelectorAll('dialog[open]').forEach(dialog => closeModal(dialog.id));
       socket.disconnect();
     }
   }
+  window.addEventListener('pagehide', () => {
+    try {
+      if (sessionStorage.getItem(tokenKey)) {
+        const until = Date.now() + 60000;
+        sessionStorage.setItem('hostReturnUntil:' + roomCode, String(until));
+        if (draftChanged || saving || pendingSave) {
+          readEditorFieldsIntoModel();
+          sessionStorage.setItem(recoveryKey, JSON.stringify({
+            until, token: hostToken, revision: questionRevision, questions, index: selectedIdx
+          }));
+        }
+      }
+    } catch {}
+    socket.disconnect();
+  });
+  window.addEventListener('pageshow', e => { if (e.persisted && !workspace.hidden) socket.connect(); });
   socket.on('connect', () => {
-    if (!/^\d{4}$/.test(roomCode) || !hostToken) {
-      unavailable('入口で部屋を作成してから、司会席を開いてください。', true);
-      return;
-    }
-    socket.emit('reattachHost', { code: roomCode, hostToken }, (res) => {
+    socket.timeout(12000).emit('reattachHost', { code: roomCode, hostToken }, (error, res) => {
+      if (error) {
+        if (socket.connected) socket.disconnect().connect();
+        return;
+      }
       if (!res || !res.ok) {
         unavailable(res && res.error === 'invalid_host_token' ? 'このタブには、この部屋の司会権限がありません。' : 'この部屋は終了しました。入口から新しい部屋を作れます。', true);
         return;
       }
       hostReady = true;
-      if (res.hostToken) sessionStorage.setItem(tokenKey, res.hostToken);
+      const restored = !!lastState;
       workspace.inert = false;
-      status.textContent = '参加者に部屋番号を伝えてください。';
+      invite.disabled = false;
+      document.getElementById('music-shortcut').disabled = false;
+      status.textContent = restored ? '同じ部屋に戻りました。' : '参加者に部屋番号を伝えてください。';
       const audience = document.getElementById('audience-link');
-      audience.href = '/audience.html?code=' + roomCode;
+      audience.href = '/audience?code=' + roomCode;
       audience.hidden = false;
       if (typeof res.currentIndex === 'number') hostCurrentIndex = res.currentIndex;
-      if (Array.isArray(res.questions)) applyQuestionsFromServer(res.questions, { force: true });
       currentAnswer = res.activeQuestion || null;
+      if (Array.isArray(res.questions)) restoreQuestions(res, restored);
       updateControls();
     });
   });
   socket.on('disconnect', reason => {
-    if (reason !== 'io client disconnect') unavailable('接続が切れました。同じ部屋に再接続しています…');
+    if (hostReady || reason !== 'io client disconnect') unavailable('接続が切れました。同じ部屋に再接続しています…');
   });
   socket.on('connect_error', () => unavailable('接続を確認しています。通信が戻ると自動で再接続します。'));
   socket.on('sessionReplaced', () => unavailable('別のタブで司会席が開かれました。そちらで進行してください。', true));
@@ -431,7 +508,7 @@
     if (selectedIdx === i && editPoints) editPoints.value = v;
     pushQuestions();
   });
-  qListEl.addEventListener('click', (e) => {
+  qListEl.addEventListener('click', async (e) => {
     if (e.target.closest('.pts-input')) return;
     const t = e.target.closest('button[data-act]');
     if (!t) return;
@@ -448,7 +525,8 @@
       renderQList();
       editText.focus();
     } else if (act === 'del') {
-      if (!confirm('第' + (i + 1) + '問を出題リストから削除しますか？')) return;
+      const selected = questions[i];
+      if (!await confirmAction('第' + (i + 1) + '問を削除しますか？', selected.text || '作成中の問題をリストから外します。', '削除する') || questions[i] !== selected) return;
       questions.splice(i, 1);
       status.textContent = (i + 1) + '問目をリストから削除しました。';
       if (selectedIdx === i) { selectedIdx = -1; loadEditor(); }
@@ -923,15 +1001,18 @@
     if (selectedIdx >= 0) updateListRowPreview(selectedIdx);
     updateControls();
   }
+  let saveTimer;
+  function scheduleSave() {
+    draftChanged = true;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => pushQuestions(), 650);
+  }
+  qEditWrap.addEventListener('input', scheduleSave);
   editText.addEventListener('input', () => {
     if (selectedIdx < 0) return;
     questions[selectedIdx].text = editText.value;
     updateListRowPreview(selectedIdx);
     updateControls();
-  });
-  editText.addEventListener('blur', () => {
-    readEditorFieldsIntoModel();
-    pushQuestions();
   });
   editText.addEventListener('change', () => {
     readEditorFieldsIntoModel();
@@ -940,7 +1021,7 @@
   });
   editAnswer.addEventListener('input', syncEditorToModelNoPush);
   editAnswer.addEventListener('change', syncEditorToModel);
-  editPoints.addEventListener('input', syncEditorToModel);
+  editPoints.addEventListener('input', syncEditorToModelNoPush);
   editPoints.addEventListener('change', syncEditorToModel);
   editExplanation.addEventListener('input', syncEditorToModelNoPush);
   editExplanation.addEventListener('change', syncEditorToModel);
@@ -971,15 +1052,17 @@
   document.getElementById('prepare-race').addEventListener('click', async event => {
     if (questions.length || !hostReady) return;
     const button = event.currentTarget;
+    const racing = lastState?.teamScoring === 'race';
     button.disabled = true;
     try {
       const response = await fetch('/examples/answer-formats.json?v=spot2');
       if (!response.ok) throw new Error();
       const sample = await response.json();
-      const list = QuizSetsStore.validateImport(sample.questions.filter(q => q.format && q.format.type !== 'oral'));
+      const list = QuizSetsStore.validateImport(racing
+        ? sample.questions.filter(q => q.format && q.format.type !== 'oral') : sample.questions);
       await verifyQuestionImages(list);
-      if (questions.length || !hostReady || lastState?.teamScoring !== 'race' || lastState.teamLocked) return;
-      prepareList(list, '一斉回答のお試し');
+      if (questions.length || !hostReady || (lastState?.teamScoring === 'race') !== racing || lastState.teamLocked || lastState.qNumber) return;
+      prepareList(list, racing ? '一斉回答のお試し' : '5つの回答形式');
     } catch {
       status.textContent = '例題を読み込めませんでした。もう一度お試しください。';
     } finally {
@@ -990,9 +1073,9 @@
     const row = qListEl.children[selectedIdx];
     (row?.querySelector('.body') || document.getElementById('btn-add-question')).focus();
   });
-  document.getElementById('btn-shuffle-questions').addEventListener('click', () => {
+  document.getElementById('btn-shuffle-questions').addEventListener('click', async () => {
     if (questions.length < 2) return;
-    if (!confirm('問題リストの順序をランダムに並び替えます。よろしいですか？')) return;
+    if (!await confirmAction('出題順を入れ替えますか？', 'リストの' + questions.length + '問をランダムに並べ替えます。', '並べ替える', false)) return;
     // Fisher-Yates シャッフル
     for (let i = questions.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -1003,9 +1086,9 @@
     renderQList();
     loadEditor();
   });
-  document.getElementById('btn-clear-questions').addEventListener('click', () => {
+  document.getElementById('btn-clear-questions').addEventListener('click', async () => {
     if (!questions.length) return;
-    if (!confirm('すべての問題を消去します。よろしいですか？')) return;
+    if (!await confirmAction('問題リストを空にしますか？', '編集中の' + questions.length + '問が消えます。保存済みのセットは残ります。', '空にする')) return;
     questions = [];
     selectedIdx = -1;
     status.textContent = '問題リストを空にしました。';
@@ -1058,7 +1141,12 @@
     URL.revokeObjectURL(url);
   }
 
+  // Only one save travels at a time. Compare with the last acknowledged list
+  // and refer to unchanged pictures by question ID. A failed save never starts a round.
+  let draftChanged = false, savedQuestions = [], saving = false, pendingSave = null;
   function pushQuestions(callback) {
+    clearTimeout(saveTimer);
+    draftChanged = true;
     if (!hostReady) {
       if (typeof callback === 'function') callback(false);
       return;
@@ -1070,17 +1158,88 @@
       if (typeof callback === 'function') callback(false);
       return;
     }
-    hostEmit('host:setQuestions', { questions }, (res) => {
-      if (!res || !res.ok) {
-        status.textContent = res?.message || '問題を部屋に反映できませんでした。接続を確認してください。';
-        if (typeof callback === 'function') callback(false);
-        return;
+    const snapshot = JSON.stringify(questions);
+    if (saving) {
+      if (pendingSave?.snapshot === snapshot) {
+        if (callback) pendingSave.callbacks.push(callback);
+      } else {
+        pendingSave?.callbacks.forEach(cb => cb(false));
+        pendingSave = { snapshot, callbacks: callback ? [callback] : [] };
       }
-      if (typeof callback === 'function') callback(true);
+      return;
+    }
+    if (snapshot === JSON.stringify(savedQuestions)) {
+      draftChanged = false;
+      callback?.(true);
+      return;
+    }
+    const list = JSON.parse(snapshot);
+    const images = new Map(savedQuestions.map(q => [q.id, q.format?.image]));
+    const compactList = list.map(q => {
+      if (q.format?.type !== 'point' || !q.format.image || q.format.image !== images.get(q.id)) return q;
+      const {image, ...format} = q.format;
+      return { ...q, format: { ...format, reuseImage: true } };
     });
+    saving = true;
+    function finish(res) {
+      if (res?.error === 'missing_image' && hostReady && compactList.some(q => q.format?.reuseImage)) {
+        hostEmit('host:setQuestions', { questions: list, compact: true, baseRevision: questionRevision }, done);
+      } else done(res);
+    }
+    function done(res) {
+      saving = false;
+      const next = pendingSave;
+      pendingSave = null;
+      const current = snapshot === JSON.stringify(questions);
+      if (res?.ok) {
+        savedQuestions = list;
+        questionRevision = res.questionRevision;
+      }
+      draftChanged = !res?.ok || !current;
+      if (!res?.ok && hostReady) status.textContent = res?.message || '問題を部屋に反映できませんでした。接続を確認してください。';
+      callback?.(!!res?.ok && current && !next);
+      if (next) {
+        if (next.snapshot === snapshot || !hostReady || next.snapshot !== JSON.stringify(questions)) {
+          next.callbacks.forEach(cb => cb(hostReady && !!res?.ok && current && next.snapshot === snapshot));
+        } else pushQuestions(ok => next.callbacks.forEach(cb => cb(ok)));
+      }
+    }
+    hostEmit('host:setQuestions', { questions: compactList, compact: true, baseRevision: questionRevision }, finish);
   }
 
   // ===== セット管理モーダル =====
+  // A native modal keeps the live clocks and incoming messages running while the host decides.
+  function confirmAction(title, notice, action, destructive = true, cancel = 'キャンセル') {
+    const dialog = document.getElementById('confirm-action');
+    if (dialog.open || !hostReady) return Promise.resolve(false);
+    dialog.returnValue = '';
+    dialog.querySelector('[value="cancel"]').textContent = cancel;
+    document.getElementById('action-title').textContent = title;
+    document.getElementById('action-notice').textContent = notice;
+    const button = document.getElementById('action-accept');
+    button.textContent = action;
+    button.classList.toggle('destructive', destructive);
+    openModal(dialog.id);
+    return new Promise(resolve => {
+      // The browser can postpone a dialog's close event until this tab is visible again.
+      // Dispatch an explicit decision before a host switches to the projector.
+      const cancel = () => {
+        if (dialog.open) return;
+        dialog.removeEventListener('submit', decide);
+        dialog.removeEventListener('close', cancel);
+        resolve(false);
+      };
+      function decide(event) {
+        event.preventDefault();
+        dialog.removeEventListener('close', cancel);
+        dialog.removeEventListener('submit', decide);
+        closeModal(dialog.id);
+        resolve(hostReady && event.submitter?.value === 'accept');
+      }
+      dialog.addEventListener('submit', decide);
+      dialog.addEventListener('close', cancel);
+    });
+  }
   function openModal(id) {
     const dialog = document.getElementById(id);
     if (!dialog.open) {
@@ -1095,6 +1254,7 @@
   }
   document.querySelectorAll('dialog').forEach(dialog => {
     dialog.addEventListener('close', () => {
+      if (dialog.open) return;
       dialog.classList.remove('open');
       if (openMenu && dialog.contains(openMenu.trigger)) closeQuestionMenu();
     });
@@ -1178,7 +1338,7 @@
           document.getElementById('set-load-feedback').textContent = error.message;
           return;
         }
-        if (!document.getElementById('modal-sets').open || !approveReplacement(set.name, set.questions.length)) return;
+        if (!document.getElementById('modal-sets').open || !(await approveReplacement(set.name, set.questions.length))) return;
         questions = set.questions.map(q => ({ ...q }));
         selectedIdx = questions.length ? 0 : -1;
         status.textContent = '「' + set.name + '」の' + questions.length + '問を用意しました。';
@@ -1196,17 +1356,17 @@
         if (set) openSetName(id, set.name);
       } else if (act === 'del') {
         const set = QuizSetsStore.get(id);
-        if (!set || !confirm('保存した「' + set.name + '」を削除しますか？')) return;
+        if (!set || !await confirmAction('保存したセットを削除しますか？', '「' + set.name + '」をこのブラウザから削除します。元には戻せません。', '削除する')) return;
         try {
           QuizSetsStore.remove(id);
           refreshSets();
-        } catch (error) { alert(error.message); }
+        } catch (error) { document.getElementById('set-load-feedback').textContent = error.message; }
       }
     };
   }
 
   function approveReplacement(name, count) {
-    return !questions.length || confirm('現在の' + questions.length + '問を「' + name + '」の' + count + '問に置き換えますか？');
+    return !questions.length || confirmAction('問題を入れ替えますか？', '編集中の' + questions.length + '問を「' + name + '」の' + count + '問に置き換えます。未保存の変更は消えます。', '入れ替える');
   }
   async function verifyQuestionImages(list) {
     // The file header alone cannot tell whether a picture was truncated.
@@ -1256,7 +1416,7 @@
       notice.textContent = '';
       if (!document.getElementById('modal-sets').open) return;
       if (useNow) {
-        if (!approveReplacement(name, list.length)) return;
+        if (!(await approveReplacement(name, list.length))) return;
         prepareList(list, name);
         closeModal('modal-sets');
       } else {
@@ -1283,6 +1443,7 @@
     soundPreview = null;
   }
   document.getElementById('modal-sounds').addEventListener('close', stopSoundPreview);
+  document.getElementById('music-shortcut').addEventListener('click', () => document.getElementById('btn-open-sounds').click());
   document.getElementById('btn-open-sounds').addEventListener('click', () => {
     openModal('modal-sounds');
     renderSoundConfig();
@@ -1518,11 +1679,18 @@
     qEditEmpty.hidden = !questions.length || !!questions[selectedIdx];
     const prompt = document.getElementById('stage-prompt');
     prompt.hidden = !!(state.questionActive || titleActive);
-    prompt.textContent = idx >= 0 && questions[idx].text.trim() ? questions[idx].text : questions.length ? '問題文を入力してください' : '問題を準備しましょう';
+    prompt.textContent = idx >= 0 && questions[idx].text.trim() ? questions[idx].text : questions.length ? '問題文を入力してください' : '問題を用意する';
     if (!prompt.hidden) qIndexEl.textContent = idx >= 0 ? 'リスト ' + (idx + 1) + ' / ' + questions.length : '';
     const key = state.questionActive ? currentAnswer : questions[idx];
     const raceHelp = document.getElementById('race-mode-help');
-    document.getElementById('race-practice').hidden = state.teamScoring !== 'race' || state.teamLocked || !!questions.length;
+    const practice = document.getElementById('race-practice');
+    practice.hidden = !ready || state.teamLocked || !!state.qNumber || !!questions.length;
+    if (!practice.hidden) {
+      const racing = state.teamScoring === 'race';
+      practice.querySelector('strong').textContent = racing ? '一斉回答のお試し' : '例題で遊ぶ';
+      practice.querySelector('span').textContent = (racing ? '' : '口頭・') + '選択式・文字入力・○×・間違い探し';
+      document.getElementById('prepare-race').textContent = racing ? '例題4問を読み込む' : '例題5問を読み込む';
+    }
     raceHelp.hidden = state.teamScoring !== 'race' || !!state.race || (!state.questionActive && !key);
     if (!raceHelp.hidden) {
       const type = state.questionActive ? state.answerFormat?.type : key.format?.type;
@@ -1568,7 +1736,8 @@
     unlockSound();
     progressAction('host:resumeQuestion');
   });
-  document.getElementById('btn-next').addEventListener('click', () => {
+  document.getElementById('btn-next').addEventListener('click', event => {
+    if (event.detail > 1) return;
     unlockSound();
     progressAction('host:nextQuestion');
   });
@@ -1580,13 +1749,13 @@
       hostEmit('host:' + verdict, { answeringId, answerDeadline });
     });
   }
-  document.getElementById('btn-reset-scores').addEventListener('click', () => {
-    if (!confirm(inTeams(lastState) ? '全チームと参加者の得点を0に戻しますか？' : '全員の得点を0に戻しますか？')) return;
+  document.getElementById('btn-reset-scores').addEventListener('click', async () => {
+    if (!await confirmAction('得点をリセットしますか？', inTeams(lastState) ? '全チームと参加者の得点を0に戻します。' : '全員の得点を0に戻します。', '0点に戻す')) return;
     hostEmit('host:resetScores');
   });
 
-  document.getElementById('btn-home').addEventListener('click', () => {
-    if (!confirm('部屋を閉じると、全員が退出して今回の得点は消えます。終了しますか？')) return;
+  document.getElementById('btn-home').addEventListener('click', async () => {
+    if (!await confirmAction('部屋 ' + roomCode + ' を閉じますか？', '全員が退室します。今回の得点と、セットに保存していない問題は消えます。', '部屋を閉じる')) return;
     hostEmit('host:closeRoom', {}, (res) => {
       if (!res || !res.ok) { status.textContent = '終了を確認できませんでした。接続を確認してください。'; return; }
       sessionStorage.removeItem(tokenKey);
@@ -1713,7 +1882,7 @@
   }
   function hostStartQuestionAt(index, qNumber, questionId) {
     if (!roomCode) {
-      alert('部屋がまだありません。ページを再読み込みするか、しばらく待ってから出題してください。');
+      status.textContent = '部屋に接続してから出題してください。';
       return;
     }
     const error = questionError(questions[index]);
@@ -1730,7 +1899,7 @@
     }, (res) => {
       if (res && !res.ok) {
         if (res.error === 'stale_question' || res.error === 'busy') return;
-        alert(res.message || '出題できませんでした。問題リストを確認してください。');
+        status.textContent = res.message || '出題できませんでした。接続と問題リストを確認してください。';
       } else if (res && res.ok) {
         stage.setAttribute('tabindex', '-1');
         stage.focus({ preventScroll: true });
@@ -1905,22 +2074,17 @@
   resultsBackdrop.addEventListener('close', stopResultsCue);
   document.getElementById('btn-show-results').addEventListener('click', () => {
     unlockSound();
+    document.getElementById('results-error').textContent = '';
     progressAction('host:showResults');
   });
   document.getElementById('btn-results-close').addEventListener('click', () => {
     hostEmit('host:hideResults');
   });
-  document.getElementById('btn-replay-quiz').addEventListener('click', () => {
-    if (!confirm(inTeams(lastState)
-      ? 'チーム分けを維持し、得点とアイテムをリセットしますか？ 次の第1問までに組み替えもできます。'
-      : '全員の得点とアイテムをリセットして、最初の問題からやり直しますか？')) return;
-    if (!roomCode) {
-      alert('部屋に接続されていません。ページを再読み込みしてください。');
-      return;
-    }
+  document.getElementById('btn-replay-quiz').addEventListener('click', async () => {
+    if (!await confirmAction('同じ問題でもう一度遊びますか？', '全員の得点とアイテムをリセットします。' + (inTeams(lastState) ? 'チーム分けはそのままです。第1問の前に組み替えもできます。' : ''), 'やり直す')) return;
     hostEmit('host:replayQuiz', {}, (res) => {
       if (!res || !res.ok) {
-        alert('リセットに失敗しました。主催者として部屋に接続できていない可能性があります。ページを再読み込みしてください。');
+        document.getElementById('results-error').textContent = '試合をやり直せませんでした。接続を確認してください。';
       }
     });
   });
@@ -2004,6 +2168,7 @@
     }
   });
   socket.on('state', (state) => {
+    QuizSound.update(state);
     motion.setEnabled(state.itemsEnabled && state.hostConnected !== false && !state.results);
     if (Number.isFinite(state.serverNow)) clockOrigin = { server: state.serverNow, local: performance.now() };
     lastState = state;
@@ -2014,12 +2179,16 @@
     hostCurrentIndex = state.currentIndex;
     updateControls();
 
-    playerCount.textContent = state.players.length;
+    playerCount.textContent = state.players.filter(p => p.connected !== false).length;
     playersList.innerHTML = '';
     state.players.forEach(p => {
       const el = document.createElement('span');
       el.className = 'chip';
       el.textContent = p.nickname;
+      if (p.connected === false) {
+        el.classList.add('away');
+        el.append('（再接続待ち）');
+      }
       const team = teamOf(state, p.teamId);
       if (team) el.prepend(QuizTeams.mark(team));
       playersList.appendChild(el);
@@ -2101,7 +2270,8 @@
     phaseLabel.textContent = '早押し受付';
   });
   socket.on('questionStart', ({ qIndex, qNumber }) => {
-    currentAnswer = questions[qIndex] ? { ...questions[qIndex] } : null;
+    // An automatic transition may precede an in-flight edit to the next answer.
+    currentAnswer = savedQuestions[qIndex] || null;
     document.getElementById('answer-key').open = false;
     if (typeof qNumber === 'number' && qNumber >= 1) {
       hostItemsState.configLocked = true;
@@ -2118,7 +2288,7 @@
       if (!lastState) lastState = { askedIds: [], askedIndices: [] };
       if (!Array.isArray(lastState.askedIndices)) lastState.askedIndices = [];
       if (!lastState.askedIndices.includes(qIndex)) lastState.askedIndices.push(qIndex);
-      const q = questions[qIndex];
+      const q = savedQuestions[qIndex];
       if (q && q.id) {
         if (!Array.isArray(lastState.askedIds)) lastState.askedIds = [];
         if (!lastState.askedIds.includes(q.id)) lastState.askedIds.push(q.id);
@@ -2361,6 +2531,11 @@
         name.append(info);
       } else {
         name.textContent = title;
+        if (player.connected === false) {
+          const away = document.createElement('small');
+          away.textContent = '再接続待ち';
+          name.append(away);
+        }
       }
       row.querySelector('.score-value').textContent = player.score || 0;
       row.querySelector('[data-act=dec]').setAttribute('aria-label', title + 'を1点減点');

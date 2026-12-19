@@ -1,13 +1,17 @@
-USB quiz-lan-usb folder
+クイズハヤオシア　会場の Wi-Fi で使うとき
 
-1. Copy this entire folder to USB
-2. On school PC, double-click quiz-lan.bat (no Node install)
-3. If Windows Firewall asks: allow on PRIVATE network (required for participants)
-4. Open http://localhost:3000 on that PC
-5. Tell participants http://(IPv4 shown):3000 and room code
+開始する
+1. quiz-lan-usb フォルダーを中身ごと USB にコピーします。
+2. 司会の Windows パソコンで quiz-lan.bat をダブルクリックします。起動したウィンドウは会が終わるまで開いておきます。
+3. 起動画面の「同じ Wi-Fi/LAN」の下にあるアドレスを、司会のパソコンのブラウザで開きます。複数ある場合は参加者と同じネットワークのものを選んでください。
+4. 「部屋をつくる」から司会席に入ります。「招待」を開くと参加用の二次元コードとリンクが表示されます。プロジェクターがあれば「会場に投影する」で待機画面を映せます。
+5. 参加者は同じ Wi-Fi に接続し、二次元コードを読み取ってニックネームを入力します。司会と同じアドレスを開き、4桁の部屋番号を入力しても参加できます。
 
-If you clicked Block by mistake:
-  - Run allow-firewall-once.bat as Administrator (once), OR
-  - Settings - Firewall - Allow an app - allow node.exe on private network
+本番前に
+・参加者の端末が司会のパソコンと通信できることを確認してください。学校などで接続が制限されている場合は管理者に相談してください。
+・一人で試すときは http://localhost:3000 で開けます。このアドレスは他の端末からアクセスできないため、参加用の二次元コードは表示されません。
+・BGM と効果音は司会の端末で鳴ります。先に「音楽・効果音」で試聴してください。
+・問題セットはブラウザに保存されます。別のパソコンに持っていくときは、事前にファイルに書き出し、移動先で読み込んでください。
 
-Participants need browser only.
+終了する
+司会席で部屋を閉じ、起動したウィンドウを閉じます。進行中の部屋や得点は次回の起動時に残りません。

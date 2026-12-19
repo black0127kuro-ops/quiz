@@ -110,8 +110,13 @@ test('successful transfers have explicit audiences and exact payloads while refu
     }
     assert.ok((await m.reserve(actor, itemId)).ok);
     await m.start();
-    privateEvents.push(animation(itemId, actor));
-    if (itemId !== 'steal_stealth') publicEvents.push(animation(itemId, actor));
+    const event = animation(itemId, actor);
+    if (itemId !== 'steal_stealth') {
+      event.targetId = leader.seat.playerId;
+      if (itemId === 'tax_leader') event.amount = 1;
+      publicEvents.push(event);
+    }
+    privateEvents.push(event);
     assert.deepEqual(actor.animations, privateEvents);
     for (const other of [m.host, m.watcher, leader]) assert.deepEqual(other.animations, publicEvents);
     await m.settle();
@@ -130,8 +135,9 @@ test('successful transfers have explicit audiences and exact payloads while refu
   actor.emit('useItem', { itemId: 'steal_loud' });
   assert.ok((await retry).ok);
   await m.start();
-  assert.deepEqual(actor.animations, [...privateEvents, animation('steal_loud', actor)]);
-  for (const other of [m.host, m.watcher, leader]) assert.deepEqual(other.animations, [...publicEvents, animation('steal_loud', actor)]);
+  const steal = { ...animation('steal_loud', actor), targetId: leader.seat.playerId };
+  assert.deepEqual(actor.animations, [...privateEvents, steal]);
+  for (const other of [m.host, m.watcher, leader]) assert.deepEqual(other.animations, [...publicEvents, steal]);
 });
 
 test('a bonus animation follows its owner’s winning answer only, without disclosing score fields', async t => {

@@ -1,4 +1,5 @@
-/* Original item previews for the help page. No game state or external media. */
+/* Shared original artwork. The full-length comparison and the compact match
+   cards share the same poses. Example scores and prompts only belong in help. */
 const scenes = Object.create(null);
 
 /* Original arcade vignettes. All poses and particles derive from the supplied clock. */
@@ -568,7 +569,7 @@ const scenes = Object.create(null);
     });
   }
   // A real question samples the same vertical/horizontal reflection as the player board.
-  function panel(c,t,axis){
+  function panel(c,t,axis,match){
     const turn=ease(t,.18,.64);
     const edge=cos(PI*turn);
     const squash=sin(PI*turn);
@@ -583,8 +584,8 @@ const scenes = Object.create(null);
       c.transform(sx,.10*squash*sy,-.15*squash*sx,sy,0,0);
       box(c,-198,-99,396,198,17,white,ink,6);
       box(c,-181,-82,362,49,9,blue);
-      text(c,'第 1 問',0,-56,27,white);
-      text(c,'日本で一番高い山は？',0,14,33,ink,ink,1);
+      text(c,match?'問題文':'第 1 問',0,-56,match?35:27,white);
+      text(c,match?'クイズ？':'日本で一番高い山は？',0,9,match?61:33,ink,ink,1);
       for(let k=-1;k<=1;k++)box(c,k*120-52,52,104,26,6,k===0?light:'#b5c8fb');
       c.save();box(c,-195,-95,390,187,15,null);c.clip();gleam(c,t,310);c.restore();
     });
@@ -628,15 +629,15 @@ const scenes = Object.create(null);
     });
     const a=jump(t,.35,.62); if(a>0)path(c,[-33,-101,-278*a,-239,280*a,-239,22,-101],'#fff3a89e')
   }
-  function flashText(c,t){
+  function flashText(c,t,match){
     const boom=jump(t,.39,.61);
     at(c,0,0,.96+boom*.055,0,()=>{
       box(c,-217,-102,434,210,18,'#f8a21c',ink,8);
       box(c,-217,-110,434,206,17,'#fff8df',ink,7);
       box(c,-190,-87,380,55,11,ink);
-      text(c,'第 1 問',0,-60,30,white);
-      const q='日本で一番高い山は？';
-      text(c,t<.04?'':t<.52?q:q.slice(0,Math.floor(f(t,.59,1)*9)),-4,22,36,ink,ink,1.5);
+      text(c,match?'問題文':'第 1 問',0,-60,30,white);
+      const q=match?'全文表示':'日本で一番高い山は？';
+      text(c,t<.04?'':t<.52?q:q.slice(0,Math.floor(f(t,.59,1)*q.length)),-4,22,match?58:36,ink,ink,1.5);
       if(t>.52)box(c,-157,65,316*f(t,.59,1),6,3,red);
       const shutter=jump(t,.43,.65);
       if(shutter)for(const side of [-1,1])at(c,0,-6,1,side<0?PI:0,()=>{
@@ -658,14 +659,14 @@ const scenes = Object.create(null);
     })
   }
   function effect(use,hitArt,color){
-    return (c,t,hit)=>frame(c,t,()=>{
+    return (c,t,hit,match)=>frame(c,t,()=>{
       flare(c,t,color);
-      (hit?hitArt:use)(c,t)
+      (hit?hitArt:use)(c,t,match)
     });
   }
   Object.assign(scenes,{
-    flip:effect(goggles,(c,t)=>panel(c,t,'y'),gold),
-    mirror:effect(glass,(c,t)=>panel(c,t,'x'),sky),
+    flip:effect(goggles,(c,t,match)=>panel(c,t,'y',match),gold),
+    mirror:effect(glass,(c,t,match)=>panel(c,t,'x',match),sky),
     flash:effect(camera,flashText,white)
   });
 })();
@@ -963,7 +964,7 @@ const scenes = Object.create(null);
       points(c,'-2',x,180,1.47*cut,-.12);
     }
   }
-  function tax_leader(c,t,hit) {
+  function tax_leader(c,t,hit,match) {
     if (!hit) {
       const strike = ease(t,.23,.42);
       const bounce = bump(t,.42,.65);
@@ -995,7 +996,9 @@ const scenes = Object.create(null);
     } else {
       const exit = ease(t,.38,.75);
       const lift = 143+28*exit+19*impact(t);
-      for (const side of [-1,1]) {
+      const n = match ? match.amount : 2;
+      const recipients = n === 1 ? [1] : [-1,1];
+      for (const side of recipients) {
         at(c,320,0,1,0,()=>{
           c.scale(side,1);
           const tint = side<0 ? aqua : gold;
@@ -1011,20 +1014,21 @@ const scenes = Object.create(null);
         tile(c,-94,-30,188,129,20,gradient(c,-31,100,'#ff8762',red,ruby),ink,8);
         tile(c,-79,-15,158,98,12,null,'#ffd7a2',3);
         tile(c,-57,-39,114,19,9,ink,null);
-        points(c,'-2',0,35,.79*pop(t,.4,.64),-.09);
+        if (n) points(c,'-' + n,0,35,.79*pop(t,.4,.64),-.09);
+        else coin(c,0,35,.68,0);
       });
-      for (const s of [-1,1]) {
+      for (const s of recipients) {
         const k = ease(t,.28+(s+1)*.05,.64+(s+1)*.05);
         const x = 320 + s*(35 + 175*(1-(1-k)**2));
         const y = lift - 31 + 43*k - 93*sin(k*PI);
         coin(c,x,y,.73,.15*s,TAU*k);
-        points(c,'+1',320+s*210,88,.66*pop(t,.50+(s+1)*.04,.76+(s+1)*.04),s*.08,gold);
+        if (n) points(c,'+1',320+s*210,88,.66*pop(t,.50+(s+1)*.04,.76+(s+1)*.04),s*.08,gold);
         scatter(c,t-.18,x,218,s<0?aqua:gold);
       }
     }
   }
 
-  function card(c,x,y,k,a,leading,faceUp = true) {
+  function card(c,x,y,k,a,leading,faceUp,match) {
     at(c,x,y,k,a,()=>{
       const border = leading ? gold : aqua;
       tile(c,-81,-103,162,223,18,ink,ink,7);
@@ -1035,7 +1039,9 @@ const scenes = Object.create(null);
       if (faceUp) {
         if (leading) crown(c,0,-70,.37,0);
         else path(c,'M-23 -49L3 -89H24L7 -69H24L-12 -40L-5 -59Z',gold,ink,4);
-        points(c, leading?'8':'5',0,13,1.04,0);
+        if (!match) points(c, leading?'8':'5',0,13,1.04,0);
+        else if (leading) crown(c,0,13,.64,-.08);
+        else coin(c,0,14,.73,.23);
         for (const dx of [-36,0,36]) gleam(c,dx,82,.36,0,border);
       } else {
         path(c,'M0 -60L48 0L0 60L-48 0Z',border,ink,6);
@@ -1043,7 +1049,7 @@ const scenes = Object.create(null);
       }
     });
   }
-  function swap_leader(c,t,hit) {
+  function swap_leader(c,t,hit,match) {
     if (!hit) {
       const change = ease(t,.22,.62);
       const spin = PI * change;
@@ -1062,7 +1068,7 @@ const scenes = Object.create(null);
         // Narrow the card at mid-turn, revealing the card behind it.
         at(c,x,181 - s*37*z + s*sway(t), .94 - .17*s*z,skew,()=>{
           c.scale(.1 + .9*Math.abs(cos(spin)),1);
-          card(c,0,0,1,0,!front,Math.abs(cos(spin))>.2);
+          card(c,0,0,1,0,!front,Math.abs(cos(spin))>.2,match);
         });
       }
       gleam(c,320,180,3.4*impact(t),-.38);
@@ -1084,7 +1090,7 @@ const scenes = Object.create(null);
       }
       at(c,320,179+15*impact(t),1.25+.13*bump(t,.26,.58),-.18+.31*flip,()=>{
         c.scale(.06+.94*Math.abs(cos(turn)),1);
-        card(c,0,0,1,0,flip<.5,Math.abs(cos(turn))>.22);
+        card(c,0,0,1,0,flip<.5,Math.abs(cos(turn))>.22,match);
       });
       gleam(c,320,180,4.4*impact(t),.42);
       scatter(c,t,320,168,red);
@@ -1096,11 +1102,11 @@ const scenes = Object.create(null);
   }
   const scoreScenes = { steal_stealth, steal_loud, snipe, tax_leader, swap_leader };
   for (const [id, render] of Object.entries(scoreScenes)) {
-    scenes[id] = (c,t,hit) => {
+    scenes[id] = (c,t,hit,match) => {
       c.save();
       c.lineJoin = 'round';
       c.lineCap = 'round';
-      render(c, clip(t), hit);
+      render(c, clip(t), hit, match);
       c.restore();
     };
   }
@@ -1173,6 +1179,7 @@ const scenes = Object.create(null);
   // Hand-cut figures share one dark extrusion and a narrow enamel rim.
   const glyph = {
     '+':'M27 -39 H55 V-14 H80 V14 H55 V39 H27 V14 H2 V-14 H27Z',
+    'Q':'M42-53Q84-53 84-1Q84 21 76 33L91 47L74 63L59 49Q53 52 42 52Q0 52 0-1Q0-53 42-53ZM42-29Q26-29 26-1Q26 28 42 28L31 17L48 1L57 11Q61-29 42-29Z',
     '2':'M0 -21 Q4 -53 42 -53 Q82 -53 82 -22 Q82 -3 56 12 L39 23 H82 V49 H1 V27 Q2 12 27 -3 L44 -14 Q56 -21 50 -27 Q37 -36 29 -16Z',
     '3':'M0 -27 Q9 -54 43 -53 C82 -53 89 -19 65 -3 C94 10 82 52 40 52 Q6 52 -1 24 L26 16 Q29 29 43 27 C59 25 57 11 41 11 H26 V-11 H40 C55 -11 53 -30 41 -29 Q30 -29 26 -19Z',
     '5':'M6 -50 H79 V-25 H31 L30 -11 Q42 -17 56 -14 C94 -10 94 52 41 52 Q5 52 -1 26 L27 17 C35 35 58 29 52 13 Q46 1 27 13 L2 8Z'
@@ -1378,16 +1385,16 @@ const scenes = Object.create(null);
         const a=i*PI/6;
         oval(c,124*cos(a),124*sin(a),3,3,i%2?ink:paper);
       }
-      if(digit)digits(c,'5',0,-2,.59,0,true);
+      if(digit)digits(c,digit,0,-2,.59,0,true);
     });
   }
-  function bonusQ(c,t,hit){
+  function bonusQ(c,t,hit,match){
     if(!hit){
       const enter=out(t,0,.27),arrival=smooth(t,.175,.42);
       const pulse=bump(t,.409,.514),vib=sin(f(t,.415,.66)*tau*2)*(1-f(t,.415,.66));
       const x=271-310*(1-enter)-pulse*16,y=176+6*pulse+3*vib;
       move(c,x,y,.97+.04*pulse,-.65*(1-enter),()=>{
-        move(c,0,0,.91,0,()=>bullseye(c,0,0,1,true),1);
+        move(c,0,0,.91,0,()=>bullseye(c,0,0,1,match?'Q':'5'),1);
       });
       const angle=-.45-.1*arrival+.059*vib;
       const dx=460*(1-arrival);
@@ -1429,7 +1436,19 @@ const scenes = Object.create(null);
         const print=f(t,.29,.43);
         move(c,66,-4,1,0,()=>{
           c.globalAlpha*=out(t,.27,.39);
-          digits(c,'+5',0,-275*(1-print)**2,.89+1.5*(1-print),0);
+          const y=-275*(1-print)**2;
+          if (match?.amount) {
+            c.translate(0,y);
+            c.transform(1,0,-.1,1,0,0);
+            c.font='900 108px Arial, sans-serif';
+            c.textAlign='center';
+            c.textBaseline='middle';
+            c.strokeStyle=ink;
+            c.lineWidth=15;
+            c.strokeText('+'+match.amount,0,3,165);
+            c.fillStyle=gold;
+            c.fillText('+'+match.amount,0,3,165);
+          } else digits(c,match?'Q+':'+5',0,y,.89+1.5*(1-print),0);
         });
       });
       glints(c,t,[[117,151,23],[506,57,25],[426,242,19],[265,288,16]]);
@@ -1533,7 +1552,22 @@ const effects=[
   ['jackpot','ジャックポット','宝石をそろえる','獲得点が2倍に','正解したとき']
 ].map(([id,name,use,hit,role='受けた人',desc])=>({id,name,use,hit,role,desc}));
 const clamp=x=>Math.max(0,Math.min(1,x)), PI=Math.PI;
-function draw(c,i,t,hit) {
+// The tiny print dots never change. Keep one outline instead of issuing
+// hundreds of path/fill operations for every frame on a student's phone.
+let dots;
+function halftone() {
+  if (dots) return dots;
+  dots = new Path2D();
+  for (let x=0;x<10;x++) for (let y=0;y<31;y++) {
+    for (const side of [-1,1]) {
+      const r=(9.4-x)*.31, cx=320+side*(316-x*12);
+      dots.moveTo(cx+r,y*12);
+      dots.arc(cx,y*12,r,0,2*PI);
+    }
+  }
+  return dots;
+}
+function draw(c,i,t,hit,match) {
   const e=effects[i], good=e.role!=='受けた人';
   const colors=!hit?['#0e1d66','#2442c0','#408fff','#a2f5ff']:good?['#003752','#087687','#02b8ae','#fff782']:['#3a144b','#9f224f','#f34b3f','#ffbd58'];
   c.save();
@@ -1549,12 +1583,7 @@ function draw(c,i,t,hit) {
   }
   c.restore();
   c.fillStyle='#fff2';
-  for(let x=0;x<10;x++)for(let y=0;y<31;y++){
-    for(const side of [-1,1]){
-      const sz=(9.4-x)*.31;
-      c.beginPath();c.arc(320+side*(316-x*12),y*12,sz,0,2*PI);c.fill();
-    }
-  }
+  if (!match) c.fill(halftone());
   for(let j=0;j<2;j++){
     const a=clamp((t-.36-.06*j)*2.9);
     if(a===0||a===1)continue;
@@ -1563,10 +1592,22 @@ function draw(c,i,t,hit) {
   }
   c.lineCap='round';c.lineJoin='round';
   c.save();
+  if(match){
+    // A brief wind-up, contact, and recoil stay inside the artwork. The
+    // question and any touch targets keep their original position.
+    const recoil=Math.sin(PI*clamp((t-.52)/.28));
+    const zoom=1+.064*beat-.025*recoil;
+    const travel=(1-clamp(t/.25))**3;
+    const direction=hit?1:-1;
+    c.translate(320+direction*52*travel,180+18*travel);
+    c.rotate(direction*.12*travel);
+    c.scale(zoom,zoom);
+    c.translate(-320,-180);
+  }
   if(hit&&!good){
     c.translate(Math.sin(t*116)*beat*3,Math.cos(t*89)*beat*2);
   }
-  scenes[e.id](c,t,hit);
+  scenes[e.id](c,t,hit,match);
   c.restore();
   for(let k=0;k<26;k++){
     const velocity=(k*97%23)/23;
@@ -1584,6 +1625,15 @@ function paint(canvas,i,time,hit){
   const c=canvas.getContext('2d');
   c.setTransform(canvas.width/640,0,0,canvas.height/360,0,0);
   draw(c,i,timeAt(time,hit),hit);
+}
+const sceneIndex = new Map(effects.map((effect,i)=>[effect.id,i]));
+// The in-game notification is a single view. Skip the preview's leading
+// silence, and ease into a readable hold after the main action.
+export function paintMatch(c, match, progress) {
+  const i=sceneIndex.get(match.itemId);
+  const t=clamp(progress);
+  const time=t < .68 ? .06 + t : .74 + .245 * (1 - (1 - (t-.68)/.32)**1.32);
+  draw(c,i,time,match.hit,match);
 }
 const duration=3;
 

@@ -1,4 +1,14 @@
 <svg viewBox="0 0 560 450" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      .beams path { transform-origin: center bottom; transform-box:fill-box; animation: sway 7s ease-in-out infinite alternate; }
+      .beams path:nth-child(even) { animation-delay:-3s; animation-direction:alternate-reverse; }
+      .beams path:nth-child(3) { animation-delay:-5s; }
+      .lights { animation: gleam 2.8s ease-in-out infinite alternate; }
+      @keyframes sway { from {transform:skewX(-7deg)} to {transform:skewX(7deg)} }
+      @keyframes gleam { from {opacity:.5} to {opacity:1} }
+    }
+  </style>
   <defs>
     <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#202f92"/><stop offset=".6" stop-color="#425eee"/><stop offset="1" stop-color="#132677"/></linearGradient>
     <linearGradient id="beam" x2="0" y2="1"><stop stop-color="#b7e9ff" stop-opacity=".6"/><stop offset="1" stop-color="#c0eeff" stop-opacity="0"/></linearGradient>
@@ -23,7 +33,7 @@
   </defs>
   <path fill="url(#sky)" d="M0 0h560v450H0z"/>
   <path fill="url(#dots)" d="M0 20l170 315H0zM560 3 373 329h187z"/>
-  <g fill="url(#beam)">
+  <g class="beams" fill="url(#beam)">
     <path d="M-16 28 16 14 403 375 130 379Z"/>
     <path d="M57 -14 78 -18 248 292 155 292Z" opacity=".26"/>
     <path d="M590 22 553 7 210 360 473 359Z"/>
@@ -32,7 +42,7 @@
   <use href="#balcony"/><use href="#balcony" transform="translate(560) scale(-1 1)"/>
   <ellipse cx="302" cy="472" rx="483" ry="120" fill="url(#desk)" stroke="#d1eeff" stroke-width="4"/>
   <ellipse cx="381" cy="403" rx="145" ry="35" fill="#273593" opacity=".7"/>
-  <g><use href="#star" x="67" y="120"/><use href="#star" x="488" y="155"/><use href="#star" x="329" y="219"/><use href="#star" x="24" y="159"/></g>
+  <g class="lights"><use href="#star" x="67" y="120"/><use href="#star" x="488" y="155"/><use href="#star" x="329" y="219"/><use href="#star" x="24" y="159"/></g>
   <g fill="#ffd43c">
     <path d="M34 87 53 98 51 105 32 97ZM471 185l16 5 3-7-17-4zM289 175l-15 14 5 6 16-14zM98 26l14 6-2 5-15-5z"/>
     <path d="M395 179 366 206 381 207 371 226 407 195 391 194Z"/>

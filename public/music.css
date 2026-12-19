@@ -1,0 +1,79 @@
+#music-controls {
+  margin: 16px 0;
+  padding: 16px 18px;
+  background: #f0f4ff;
+  border: 1px solid #d2dcfa;
+  border-radius: 12px;
+  color: #182446;
+  font-size: 15px;
+}
+#music-controls .mix-head, #music-controls .mix-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+#music-controls .mix-head { margin-bottom: 8px; }
+#music-controls .mix-head label { font-size: 17px; font-weight: 800; color: inherit; }
+.mix-status { font-size: 13px; color: #485978; text-align: right; }
+.mix-playing .mix-status { color: #006945; font-weight: 700; }
+#music-controls #music-track {
+  min-width: 0;
+  width: 0;
+  flex: 1;
+  font-size: 16px;
+  font-weight: 700;
+  color: #12204b;
+  border-radius: 7px;
+  min-height: 44px;
+  background-color: white;
+}
+#music-controls #music-toggle {
+  flex: none;
+  min-height: 44px;
+  display: inline-flex;
+  gap: 9px;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 750;
+  border-radius: 8px;
+  color: white;
+  background: #324cd6;
+  padding-inline: 16px;
+  box-shadow: 0 3px #203486;
+}
+#music-controls #music-toggle:active { transform: translateY(2px); box-shadow: 0 1px #203486; }
+#music-toggle i { display: inline-block; width: 12px; height: 13px; background: currentColor; clip-path: polygon(8% 0,100% 50%,8% 100%); }
+#music-controls.mix-playing #music-toggle { background: #192747; }
+.mix-playing #music-toggle i { clip-path: none; border-radius: 1px; width: 11px; height: 11px; }
+#music-controls .mix-detail, #music-controls .mix-help {
+  font-size: 13px;
+  color: #495a79;
+  margin: 8px 0 0;
+  line-height: 1.6;
+}
+.mix-sliders { margin-top: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+#music-controls .mix-level {
+  display: grid;
+  grid-template-columns: max-content minmax(60px,1fr) 4ch;
+  gap: 10px;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 700;
+  color: #213254;
+}
+#music-controls input[type="range"] { width: 100%; min-height: 38px; margin: 0; padding: 0; cursor: pointer; accent-color: #324cd6; }
+.mix-level output { font: 650 15px/1 var(--font-number); text-align: right; font-variant-numeric: tabular-nums; }
+#music-stop:not([hidden]) { color: #9d2018; background: #fff8f5; border-color: #eac2b8; }
+@media (max-width: 590px) {
+  #music-controls { padding: 14px; }
+  .mix-sliders { grid-template-columns: minmax(0,1fr); gap: 2px; }
+  #music-controls .mix-level { grid-template-columns: 5em minmax(0,1fr) 4ch; }
+  #music-controls .mix-row { gap: 8px; }
+  #music-controls #music-toggle { padding-inline: 11px; font-size: 14px; }
+}
+@media (max-width: 450px) {
+  #music-controls .mix-row { display: grid; grid-template-columns: minmax(0,1fr); }
+  #music-controls #music-track { width: 100%; }
+}

@@ -24,7 +24,9 @@
   .audience-page:has(.quiz-show.full:not([hidden])) .quiz-show.card[data-cue="item"] { z-index:1001; }
 }
 @media (prefers-reduced-motion:no-preference) {
-  .quiz-show.full { animation:show-in .1s ease-out; }
+  .quiz-show.full { animation:show-in .085s ease-out; }
+  .quiz-show.full:is([data-cue="opening"],[data-cue="winner"]) { animation: show-finish var(--cue-ms) both; }
+  @keyframes show-finish { 0%,92% {opacity:1} 100% {opacity:0} }
   .quiz-show.card { animation:show-in .12s ease-out; }
   @keyframes show-in { from { opacity:0; } to { opacity:1; } }
 }

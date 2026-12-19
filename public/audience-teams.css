@@ -261,3 +261,19 @@
     45% { transform: scale(1.1) rotate(2deg); }
   }
 }
+
+@media (min-width: 840px) and (min-height: 480px) {
+  .team-show[data-view="waiting"] .welcome:has(#aud-invite:not([hidden])) .welcome-visual { display: none; }
+  .team-show[data-view="waiting"] #lobby:has(#aud-invite:not([hidden])) { display: flex; flex-direction: column; }
+  .team-show #lobby:has(#aud-invite:not([hidden])) #join-code { font-size: min(10vw, 16dvh); }
+  .team-show #aud-invite { margin-bottom: 3dvh; }
+  .team-show #aud-invite img { width: min(18vw, 33dvh); }
+  .team-show #aud-invite span { display: none; }
+}
+
+@media (min-width:840px) and (max-height:640px) {
+  .team-show[data-view="waiting"] .welcome { padding-block: 8px; }
+  .team-show #aud-invite img { width: 29dvh; }
+  .team-show #aud-invite { margin-bottom: 1dvh; }
+  .team-show #lobby #team-rule { margin-top: 1.3dvh; padding-top: 1.3dvh; }
+}

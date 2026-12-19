@@ -1,9 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 144">
-  <path fill="#ffb819" d="M76 0h23L84 17h10L66 40l5-18H60zM20 17l14-7 16 26-10 5zm83 23 18-24 12 10-24 21z"/>
+  <defs>
+    <linearGradient id="capPaint" x2=".2" y2="1"><stop stop-color="#ff8050"/><stop offset=".45" stop-color="#fa3e28"/><stop offset="1" stop-color="#da1922"/></linearGradient>
+  </defs>
+  <path class="rays" fill="#ffb819" d="M76 0h23L84 17h10L66 40l5-18H60zM20 17l14-7 16 26-10 5zm83 23 18-24 12 10-24 21z"/>
   <path fill="#111e45" stroke="#fff" stroke-width="5" stroke-linejoin="round" d="M4 99q0-12 17-19h102q17 7 17 19v13c0 38-136 38-136 0z"/>
   <path fill="#445bd7" d="M14 104c17 18 97 20 116 0-10 25-106 25-116 0"/>
   <path fill="#ffd43e" d="M57 125q15 2 30 0l-2 7H59z"/>
-  <path fill="#f43a27" stroke="#111e45" stroke-width="7" d="M19 89C21 20 123 20 125 89c0 30-106 30-106 0Z"/>
+  <g class="cap">
+  <path fill="url(#capPaint)" stroke="#111e45" stroke-width="7" d="M19 89C21 20 123 20 125 89c0 30-106 30-106 0Z"/>
   <path fill="#b91322" d="M22 89q48 20 98-13l2 13c0 25-100 25-100 0"/>
   <path fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" d="M40 77q4-12 17-17"/>
+  <path d="M72 53h5" stroke="#fff" stroke-width="7" stroke-linecap="round"/>
+  </g>
 </svg>

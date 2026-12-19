@@ -88,8 +88,10 @@ function adjust(room, { teamId, delta }) {
 // Roster numbers never change on reconnect. A leaver cannot shift everybody
 // else's turn or take an already assigned baton back by refreshing the page.
 function nextMember(room, team) {
+  const race = !room.questionSettled && room.race;
+  const now = Date.now();
   const online = members(room, team).filter(p => p.socketId &&
-    (!room.race || room.questionSettled || room.race.roster.has(p.id)));
+    (!race || (race.roster.has(p.id) && (!race.deadline || now < race.deadlines[p.id]))));
   if (room.teamRule === 'relay') return online.find(p => p.seat > team.turn) || online[0];
   if (!online.length) return;
   // Keep the announced draw stable between broadcasts, including title playback.
@@ -128,17 +130,34 @@ function startRound(room) {
 function refreshRepresentatives(room) {
   if (!usesReps(room) || !room.activeQuestion || room.questionSettled) return;
   for (const team of room.teams) {
-    if (room.usedTeamIds.has(team.id) || room.players.get(team.representativeId)?.socketId) continue;
+    if (room.usedTeamIds.has(team.id)) continue;
+    // A timed-out representative cannot pass the turn to a teammate with
+    // a longer deadline by disconnecting after their own time ran out.
+    if (room.race?.deadline && Date.now() >= room.race.deadlines[team.representativeId]) {
+      room.usedTeamIds.add(team.id);
+      continue;
+    }
+    if (room.players.get(team.representativeId)?.socketId) continue;
     assign(room, team);
   }
 }
 
-function canAnswer(room, player, now) {
+function canAnswer(room, player, now, includeReturning = false) {
   const race = room.race;
-  return !!(race && race.deadline && !room.questionSettled && !room.results &&
-    player?.socketId && now < race.deadlines[player.id] && !race.submitted.has(player.id) &&
-    !room.usedTeamIds.has(player.teamId) &&
-    (!usesReps(room) || find(room, player.teamId)?.representativeId === player.id));
+  if (!race?.deadline || room.questionSettled || room.results || !player ||
+      (!player.socketId && !includeReturning) || !(now < race.deadlines[player.id]) ||
+      race.submitted.has(player.id) || room.usedTeamIds.has(player.teamId)) return false;
+  if (!usesReps(room)) return true;
+  const representative = find(room, player.teamId)?.representativeId;
+  return representative === player.id || (includeReturning && !representative);
+}
+
+function pendingAnswers(room, now) {
+  // A seat with a temporary network outage may still return before its deadline.
+  for (const player of room.players.values()) {
+    if (canAnswer(room, player, now, true)) return true;
+  }
+  return false;
 }
 
 function raceState(room) {
@@ -186,4 +205,4 @@ function standings(room) {
     .sort((a, b) => b.score - a.score);
 }
 
-module.exports = { configure, seat, find, move, adjust, startRound, refreshRepresentatives, canAnswer, reset, state, standings };
+module.exports = { configure, seat, find, move, adjust, startRound, refreshRepresentatives, canAnswer, pendingAnswers, reset, state, standings };

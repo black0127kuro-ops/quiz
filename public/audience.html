@@ -5,13 +5,13 @@
   <title>観覧・会場投影｜クイズハヤオシア</title>
   <link rel="icon" href="/signal.svg?v=2" type="image/svg+xml">
   <link rel="stylesheet" href="/theme.css?v=hayaoshia">
-  <link rel="stylesheet" href="/item-motion.css">
+  <link rel="stylesheet" href="/item-motion.css?v=motion2">
   <link rel="stylesheet" href="/answer-board.css?v=spot2">
   <link rel="stylesheet" href="/reactions.css">
   <link rel="stylesheet" href="/teams.css?v=1">
-  <link rel="stylesheet" href="/audience.css?v=hayaoshia2">
-  <link rel="stylesheet" href="/show.css">
-  <link rel="stylesheet" href="/audience-teams.css?v=2">
+  <link rel="stylesheet" href="/audience.css?v=studio3">
+  <link rel="stylesheet" href="/show.css?v=studio3">
+  <link rel="stylesheet" href="/audience-teams.css?v=3">
 </head>
 <body class="seat-page audience-page" data-view="entry">
   <header class="site-header"><div class="site-header-inner">
@@ -74,6 +74,7 @@
           <a class="watch-help" href="/guide#audience">会場に映す方法を見る</a>
         </form>
         <div id="lobby" hidden>
+          <div id="aud-invite" hidden><img alt="参加用の二次元コード"><span>スマホで参加</span></div>
           <h2>部屋番号</h2><strong id="join-code"></strong>
           <p>参加は <b id="site-address"></b> から</p>
           <p id="team-rule" hidden></p>
@@ -139,15 +140,16 @@
   </main>
   <div id="reaction-layer" class="reaction-layer" aria-hidden="true"></div>
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/items-catalog.js?v=1"></script><script src="/item-art.js"></script><script src="/item-motion.js"></script>
+  <script src="/items-catalog.js?v=1"></script><script src="/item-art.js?v=motion2"></script><script src="/item-motion.js?v=motion2"></script>
   <script src="/answer-formats.js?v=spot2"></script>
   <script src="/answer-board.js?v=spot2"></script>
   <script src="/reactions.js"></script>
   <script src="/lettering.js"></script>
   <script src="/teams.js?v=1"></script>
-  <script src="/show-art.js?v=teams1"></script>
-  <script src="/show.js?v=teams1"></script>
+  <script src="/show-art.js?v=studio3"></script>
+  <script src="/show.js?v=studio3"></script>
   <script src="/audience-teams.js?v=2"></script>
-  <script src="/audience.js?v=teams2"></script>
+  <script src="/invite.js?v=1"></script>
+  <script src="/audience.js?v=motion2"></script>
 </body>
 </html>

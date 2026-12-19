@@ -203,7 +203,18 @@
         disc(0, 20, 162, 72, gradient(-52, 90, '#576ab3', '#162349'), navy, 5);
         disc(0, 18, 142, 61, '#0b1233', '#869cec', 2);
         rect(-20, 99, 40, 6, lemon, 3);
-        block(0, push * 15, 1, 0, () => {
+        for (const side of [-1, 1]) {
+          disc(140 * side, 29, 6, 3, '#14224d', '#a3b7ff', 1);
+          rect(side * 140 - 3, 28, 6, 2, '#c7d6ff');
+        }
+        if (push > 0) {
+          p.save();
+          p.globalAlpha = push;
+          disc(0, 18, 142, 61, null, lemon, 7);
+          p.restore();
+        }
+        block(0, push * 14, 1, 0, () => {
+          p.scale(1 + push * .013, 1 - push * .17);
           const cap = p.createRadialGradient(-35, -78, 12, 0, 0, 144);
           cap.addColorStop(0, '#ff8773');
           cap.addColorStop(.64, '#ef3426');
@@ -214,6 +225,10 @@
           p.bezierCurveTo(-124, -147, 124, -147, 124, 5);
           p.bezierCurveTo(124, 83, -124, 83, -124, 5);
           paint(cap, navy, 5);
+          p.beginPath();
+          p.moveTo(103, 11);
+          p.bezierCurveTo(76, 52, -55, 60, -102, 14);
+          paint(null, '#ffb08588', 2.5);
           p.beginPath();
           p.moveTo(-95, -43);
           p.quadraticCurveTo(-72, -82, -32, -90);
@@ -341,7 +356,8 @@
 
     function titleLetters(t, y) {
       const kick = Math.sin(Math.PI * cap((t - .74) / .21));
-      block(640, y, 1.89 + kick * .084, -.045, () => {
+      const settle = cap((t - .95) / 1.45);
+      block(640, y - 9 * sin(settle * Math.PI), 1.89 + kick * .084 + .045 * settle, -.045, () => {
         if (!outlines) return label('ハヤオシア', 0, 0, 104, white, navy, 11);
         // Assemble the silhouettes first so adjacent letters share a continuous rim.
         const letters = new Path2D();
@@ -387,6 +403,23 @@
       });
     }
 
+    // The two trails land on the cap on the downbeat, before the rim lights up.
+    function launch(t, y) {
+      const head = (t - .16) / .59;
+      if (head < 0 || head > 1.32) return;
+      for (const side of [-1, 1]) {
+        for (let k = 17; k >= 0; k--) {
+          const v = head - .018 * k;
+          if (v < 0 || v > 1) continue;
+          const x = 640 + side * (806 * (1 - v) + 34);
+          const h = y + 122 * (1 - v) - 185 * sin(v * Math.PI) - 56;
+          const radius = (1 - k / 18) * 14;
+          disc(x, h, radius * 1.46, radius, k > 3 ? '#90eaff99' : '#fff4b9');
+          if (!k) star(x, h, 35, white, v * 3);
+        }
+      }
+    }
+
     function opening(t) {
       const scale = p.canvas.width / 1280;
       const height = p.canvas.height / scale;
@@ -397,8 +430,9 @@
       const size = .71 + .99 * tall;
       const keyY = bannerY - size * 153;
       arena(t, height, titleY - 88);
+      launch(t, keyY);
       burst(t - .75, keyY);
-      const push = cap(1 - Math.abs(t - .75) * 10);
+      const push = sin(Math.PI * cap((t - .625) / .25)) ** 2;
       buzzer(640, keyY, size * (.78 + .22 * back(t / .44)), push);
       block(640, keyY - size * 105, size * back((t - .75) / .2), 0, () => {
         bolt(0, -57, .93, .1);
@@ -407,6 +441,11 @@
       });
       quizBanner(t, bannerY, 1 + .37 * tall);
       titleLetters(t, titleY);
+      // Follow the shine across the face of the lettering.
+      for (const [x, h, at] of [[211, -65, 1.04], [796, -89, 1.25], [1080, 6, 1.42]]) {
+        const f = cap((t - at) / .39);
+        star(x, titleY + h, 27 * sin(Math.PI * f), white, f * 1.15);
+      }
       for (const side of [-1, 1]) {
         const at = side < 0 ? .865 : .98;
         const pulse = 30 * sin(Math.PI * cap((t - at) / .32));
@@ -548,7 +587,27 @@
       for (let k = 0; k < 3; k++) disc(566 + 74 * k, 550, 14, 14, t > .55 + k * .58 ? lemon : '#ffffff44');
     }
 
+    function streamers(t) {
+      // Rolled strips, thrown in from the wings with staggered starts and gravity.
+      for (let i = 0; i < 8; i++) {
+        const age = t - .14 - i * .061;
+        if (age < 0 || age > 2.4) continue;
+        const side = i % 2 ? 1 : -1;
+        for (let k = 0; k < 29; k++) {
+          const a = age - k * .012;
+          if (a < 0) break;
+          const twist = a * 22 + i * .58;
+          const x = 640 + side * (718 - (380 + (i * 47) % 164) * (1 - Math.exp(-a * 1.8)) + 24 * sin(twist));
+          const y = 570 - (1310 + i * 35) * a + 870 * a * a;
+          if (y > 743) continue;
+          block(x, y, 1, -.52 * side + .75 * sin(twist), () => {
+            rect(-6, -11, 13, 23, cos(twist) > 0 ? (i % 4 < 2 ? lemon : ice) : (i % 4 < 2 ? '#ff942b' : '#4082ea'));
+          });
+        }
+      }
+    }
     function winner(t, { name, teamRule, team, score }) {
+      streamers(t);
       confetti(t, 145);
       sparks(640, 248, t * .95, lemon, 221);
       sparks(640, 273, (t - 1.42) * 1.42, ice, 281);

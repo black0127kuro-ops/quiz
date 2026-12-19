@@ -99,5 +99,12 @@
     svg.innerHTML = drawing.replaceAll('id="', 'id="' + id).replaceAll('url(#', 'url(#' + id);
     return svg;
   }
-  window.QuizBuzzerArt = { create };
+  const BUZZ_SKINS = [
+    { id: 'default', label: '標準' },
+    { id: 'sos', label: 'SOS' },
+    { id: 'kasai-button', label: 'ファイア' },
+    { id: 'kasai-panel', label: '警告灯' },
+    { id: 'skull', label: 'ドクロ' }
+  ];
+  window.QuizBuzzerArt = { create, skins: BUZZ_SKINS };
 })();

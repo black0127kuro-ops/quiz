@@ -7,13 +7,13 @@
   <link rel="icon" href="/signal.svg?v=2" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/theme.css?v=hayaoshia">
-  <link rel="stylesheet" href="/player.css">
-  <link rel="stylesheet" href="/item-motion.css">
+  <link rel="stylesheet" href="/player.css?v=studio5">
+  <link rel="stylesheet" href="/item-motion.css?v=motion2">
   <link rel="stylesheet" href="/answer-board.css?v=spot2">
   <link rel="stylesheet" href="/buzzer-art.css">
   <link rel="stylesheet" href="/item-log.css">
   <link rel="stylesheet" href="/reactions.css">
-  <link rel="stylesheet" href="/show.css">
+  <link rel="stylesheet" href="/show.css?v=studio3">
   <link rel="stylesheet" href="/teams.css?v=1">
   <link rel="stylesheet" href="/player-teams.css?v=1">
 </head>
@@ -21,7 +21,7 @@
   <a class="seat-skip" href="#seat">回答席へ</a>
   <header class="site-header"><div class="site-header-inner">
     <span class="brand"><img class="brand-type" src="/hayaoshia.svg" width="692" height="152" alt="クイズハヤオシア"></span>
-    <nav class="seat-nav" aria-label="部屋のメニュー"><a href="/guide.html" target="_blank" rel="noopener">使い方<span class="seat-sr">（新しいタブ）</span></a><button id="btn-home" type="button">退室</button></nav>
+    <nav class="seat-nav" aria-label="部屋のメニュー"><a href="/guide#player" target="_blank" rel="noopener">使い方<span class="seat-sr">（新しいタブ）</span></a><button id="btn-home" type="button">退室</button></nav>
   </div></header>
   <main class="seat-frame" id="seat">
     <header class="seat-heading">
@@ -149,8 +149,8 @@
       <button type="button" class="reaction-btn" data-emoji="🤔" aria-label="考え中">🤔</button><button type="button" class="reaction-btn" data-emoji="💡" aria-label="ひらめき">💡</button>
       <button type="button" class="reaction-btn" data-emoji="🔥" aria-label="燃えている">🔥</button><button type="button" class="reaction-btn" data-emoji="💯" aria-label="満点">💯</button>
     </div></details>
-    <details class="seat-fold"><summary>ボタンの設定</summary>
-      <p class="seat-setting-label">ボタンのデザイン</p><div class="buzz-skin-bar" id="buzz-skin-bar" role="group" aria-label="ボタンのデザイン"></div>
+    <details class="seat-fold" id="button-settings"><summary>ボタンの設定<span id="current-skin"></span></summary>
+      <p class="seat-setting-label">使いたい早押しボタンを選んでください。</p><div class="buzz-skin-bar" id="buzz-skin-bar" role="group" aria-label="ボタンのデザイン"></div>
       <button id="btn-toggle-side" class="btn ghost desktop-position" type="button" aria-pressed="false">ボタンを左に配置</button>
     </details>
   </main>
@@ -158,18 +158,18 @@
   <dialog id="leave-dialog" class="seat-dialog" aria-labelledby="leave-title"><h2 id="leave-title">部屋から退室しますか？</h2><p>退室すると、この部屋での参加が終了します。</p><div class="seat-actions"><button id="stay" class="btn ghost" type="button" autofocus>回答席に戻る</button><button id="leave" class="btn" type="button">退室する</button></div></dialog>
   <div id="reaction-layer" class="reaction-layer" aria-hidden="true"></div>
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/items-catalog.js?v=1"></script><script src="/item-art.js"></script><script src="/item-motion.js"></script>
+  <script src="/items-catalog.js?v=1"></script><script src="/item-art.js?v=motion2"></script><script src="/item-motion.js?v=motion2"></script>
   <script src="/answer-formats.js?v=spot2"></script>
   <script src="/answer-board.js?v=spot2"></script>
-  <script src="/buzzer-art.js"></script>
+  <script src="/buzzer-art.js?v=5"></script>
   <script src="/buzzer-press.js"></script>
   <script src="/item-log.js"></script>
   <script src="/reactions.js"></script>
   <script src="/lettering.js"></script>
-  <script src="/show-art.js?v=teams1"></script>
-  <script src="/show.js?v=teams1"></script>
+  <script src="/show-art.js?v=studio3"></script>
+  <script src="/show.js?v=studio3"></script>
   <script src="/teams.js?v=1"></script>
   <script src="/player-teams.js?v=1"></script>
-  <script src="/player.js?v=teams1"></script>
+  <script src="/player.js?v=studio5"></script>
 </body>
 </html>

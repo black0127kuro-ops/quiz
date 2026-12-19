@@ -1,6 +1,6 @@
 /* eslint-disable no-undef */
 /**
- * 問題セットの保存（このブラウザの localStorage のみ。サーバーには送らない）
+ * 問題セットの保存先はこのブラウザの localStorage。出題リストに読み込んだ問題は部屋内で同期します。
  */
 (function (global) {
   const STORAGE_KEY = 'quizHpSets_v1';

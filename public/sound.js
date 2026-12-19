@@ -13,12 +13,33 @@
  */
 (function (global) {
   // ============== Web Audio (合成音用) =================================
-  let ctx = null;
+  let ctx = null, effectsBus, music;
+  let effectsLevel = .8;
+  const routed = new WeakSet();
+  const direct = new Set();
+  function setEffects(level) {
+    effectsLevel = level;
+    if (effectsBus) effectsBus.gain.setTargetAtTime(level, ctx.currentTime, .012);
+    for (const audio of direct) audio.volume = level;
+    syncDucking();
+  }
   function ensureCtx() {
     if (!ctx) {
       const Ctor = window.AudioContext || window.webkitAudioContext;
       if (!Ctor) return null;
-      ctx = new Ctor();
+      try { ctx = new Ctor(); } catch { return null; }
+      const limiter = ctx.createDynamicsCompressor();
+      limiter.threshold.value = -8;
+      limiter.knee.value = 6;
+      limiter.ratio.value = 9;
+      limiter.attack.value = .003;
+      limiter.release.value = .13;
+      effectsBus = ctx.createGain();
+      effectsBus.gain.value = effectsLevel;
+      effectsBus.connect(limiter).connect(ctx.destination);
+      ctx.addEventListener('statechange', () => {
+        if (ctx.state === 'interrupted' || ctx.state === 'closed') stopAll();
+      });
     }
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     return ctx;
@@ -181,7 +202,7 @@
       const t0 = ac.currentTime;
       const o = ac.createOscillator();
       const g = ac.createGain();
-      o.type = 'square';
+      o.type = 'triangle';
       o.frequency.setValueAtTime(880, t0);
       g.gain.setValueAtTime(0.0001, t0);
       g.gain.exponentialRampToValueAtTime(0.22, t0 + 0.005);
@@ -199,8 +220,8 @@
       o.frequency.setValueAtTime(1760, t0);
       g.gain.setValueAtTime(0.0001, t0);
       g.gain.exponentialRampToValueAtTime(0.28, t0 + 0.02);
-      g.gain.setValueAtTime(0.28, t0 + 0.7);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.95);
+      g.gain.setValueAtTime(0.16, t0 + 0.14);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.52);
       o.connect(g).connect(output);
       o.start(t0); o.stop(t0 + 1.0);
       // 倍音
@@ -210,7 +231,7 @@
       o2.frequency.setValueAtTime(880, t0);
       g2.gain.setValueAtTime(0.0001, t0);
       g2.gain.exponentialRampToValueAtTime(0.10, t0 + 0.02);
-      g2.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.95);
+      g2.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.58);
       o2.connect(g2).connect(output);
       o2.start(t0); o2.stop(t0 + 1.0);
     },
@@ -279,51 +300,49 @@
       src.connect(f).connect(g).connect(output);
       src.start(cymStart); src.stop(cymStart + cymLen);
     },
-    /** 結果発表「お祝い」: 拍手・歓声風（フィルタードノイズに揺らぎ） */
-    resultsApplause(output) {
-      const ac = output.context;
-      const t0 = ac.currentTime;
-      const dur = 2.5;
-      // ベース: 大きなノイズ層（観客のざわめき）
-      const length = Math.floor(ac.sampleRate * dur);
-      const buf = ac.createBuffer(1, length, ac.sampleRate);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < length; i++) {
-        // ピンクノイズ近似 + 小さな振幅変動
-        const env = 0.5 + 0.5 * Math.sin(i * 0.0007);
-        data[i] = (Math.random() * 2 - 1) * 0.7 * env;
-      }
-      const src = ac.createBufferSource(); src.buffer = buf;
-      const bp = ac.createBiquadFilter(); bp.type = 'bandpass';
-      bp.frequency.value = 2200; bp.Q.value = 0.6;
-      const g = ac.createGain();
-      g.gain.setValueAtTime(0.0001, t0);
-      g.gain.exponentialRampToValueAtTime(0.22, t0 + 0.08);
-      g.gain.setValueAtTime(0.22, t0 + dur - 0.5);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-      src.connect(bp).connect(g).connect(output);
-      src.start(t0); src.stop(t0 + dur + 0.05);
+  };
 
-      // 重ね: 個別のクラップを乱発（鋭い短いノイズバースト）
-      const claps = 22;
-      for (let i = 0; i < claps; i++) {
-        const cs = t0 + Math.random() * (dur - 0.1);
-        const cl = 0.04;
-        const cbuf = ac.createBuffer(1, Math.floor(ac.sampleRate * cl), ac.sampleRate);
-        const cd = cbuf.getChannelData(0);
-        for (let j = 0; j < cd.length; j++) cd[j] = (Math.random() * 2 - 1) * (1 - j / cd.length);
-        const cs2 = ac.createBufferSource(); cs2.buffer = cbuf;
-        const cf = ac.createBiquadFilter(); cf.type = 'highpass'; cf.frequency.value = 2500;
-        const cg = ac.createGain();
-        const peakGain = 0.06 + Math.random() * 0.10;
-        cg.gain.setValueAtTime(0.0001, cs);
-        cg.gain.exponentialRampToValueAtTime(peakGain, cs + 0.003);
-        cg.gain.exponentialRampToValueAtTime(0.0001, cs + cl);
-        cs2.connect(cf).connect(cg).connect(output);
-        cs2.start(cs); cs2.stop(cs + cl + 0.02);
+  // Different rates, hand resonances and distances keep individual claps
+  // distinct. Render the entire room once instead of scheduling timers.
+  function applause(ac) {
+    const rate = 24000;
+    const buffer = ac.createBuffer(2, rate * 1.65, rate);
+    const left = buffer.getChannelData(0), right = buffer.getChannelData(1);
+    let seed = 2309;
+    const random = () => ((seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296);
+    for (let person = 0; person < 17; person++) {
+      const pan = random() - .5;
+      const beat = .187 + random() * .165;
+      const timbre = (850 + random()*950) * Math.PI * 2 / rate;
+      const distance = person < 4 ? .55 : .25;
+      let time = person === 0 ? .01 : random() * .36;
+      while (time < 1.38) {
+        const level = distance * (.62 + .38*random()) * Math.min(1, (1.45-time)*2.5);
+        const start = Math.round(time*rate);
+        let prev = 0, body = 0, tail = 0;
+        for (let i=0; i<rate*.14; i++) {
+          const raw = 2*random()-1;
+          const strike = (raw-prev*.65);
+          prev = raw;
+          const next = .44*strike + 1.77*Math.cos(timbre)*body - .81*tail;
+          tail = body;
+          body = next;
+          const t = i / rate;
+          const burst = Math.exp(-106*t) * Math.min(1,t*1600) + .23*Math.exp(-32*t);
+          const v = level * (.68*body + .32*strike) * burst;
+          left[start+i] += v*(1-pan);
+          right[start+i] += v*(1+pan);
+          left[start+i+577] += v*.22;
+          right[start+i+733] += v*.22;
+        }
+        time += beat * (.89 + random()*.22);
       }
     }
-  };
+    for (const ch of [left,right]) {
+      for (let i=0; i<ch.length; i++) ch[i] = .52*Math.tanh(ch[i]*1.55);
+    }
+    return buffer;
+  }
 
   const BUILTIN = {
     opening: '01-opening', deden: '02-question', buzz: '03-buzz',
@@ -444,9 +463,18 @@
 
   // 同じ合図を重ねず、タイマーの中断や結果画面の終了で止められるようにする。
   const active = new Map();
+  // Match perceived levels while keeping headroom for overlapping classroom reactions.
+  const fallbackMs = { opening: 1700, deden: 820, buzz: 240, correct: 2000, wrong: 850, item: 1150,
+    countdownEnd: 640, resultsBuildup: 2300, resultsReveal: 1500 };
+  function syncDucking() { music?.effect(Boolean(effectsLevel && active.size)); }
+  function track(key, cancel) {
+    active.set(key, cancel);
+    syncDucking();
+  }
   function stop(key) {
     active.get(key)?.();
     active.delete(key);
+    syncDucking();
   }
 
   function playBuiltin(key, offset = 0, channel = key, onended) {
@@ -455,59 +483,110 @@
       onended?.();
       return;
     }
-    const buffer = buffers.get(BUILTIN[key]);
+    if (key === 'resultsApplause' && !buffers.has(key)) buffers.set(key,applause(ac));
+    const buffer = buffers.get(BUILTIN[key] || key);
+    const output = ac.createGain();
+    output.gain.value = key === 'resultsApplause' ? .72
+      : buffer ? (global.QuizMusic?.effects[BUILTIN[key].slice(3)] ?? 1) : .54;
+    output.connect(effectsBus);
+    function fade() {
+      output.gain.setTargetAtTime(0,ac.currentTime,.003);
+      setTimeout(() => output.disconnect(),20);
+    }
     if (buffer) {
       const source = ac.createBufferSource();
       source.buffer = buffer;
-      source.connect(ac.destination);
+      source.connect(output);
       // 07-countdown は 3 秒のカウントと、時間切れの合図を分けて再生。
       const start = key === 'countdownEnd' ? 3 : offset;
       const end = key === 'countdown' ? 3 : buffer.duration;
-      if (end <= start) return;
+      if (end <= start) {
+        output.disconnect();
+        onended?.();
+        return;
+      }
       source.start(0, start, end - start);
-      const cancel = () => source.stop();
-      active.set(channel, cancel);
+      const cancel = () => {
+        fade();
+        source.stop(ac.currentTime + .018);
+      };
+      track(channel, cancel);
       source.onended = () => {
+        source.disconnect();
+        output.disconnect();
         if (active.get(channel) !== cancel) return;
         active.delete(channel);
+        syncDucking();
         onended?.();
       };
       return;
     }
     // WAV が読み込めなかったときは後から再生せず、その場で合成する。
-    const output = ac.createGain();
-    output.connect(ac.destination);
     const tick = () => SYNTH[key](output);
     tick();
     const interval = key === 'resultsBuildup' ? 60 : key === 'countdown' ? 1000 : 0;
-    const duration = key === 'countdown' ? (3 - offset) * 1000 : key === 'resultsBuildup' ? 2300 : 2600;
+    const duration = key === 'countdown' ? (3 - offset) * 1000 : fallbackMs[key];
     const timer = setTimeout(() => {
       stop(channel);
       onended?.();
     }, duration);
     const loop = interval ? setInterval(tick, interval) : null;
-    active.set(channel, () => {
+    track(channel, () => {
       clearTimeout(timer);
       clearInterval(loop);
-      output.disconnect();
+      fade();
+    });
+  }
+
+  // Route user files and previews through the same volume slider. Older
+  // browsers without Web Audio fall back to the media element's volume.
+  function playLocal(audio, channel, loop, onended) {
+    const ac = ensureCtx();
+    if (!routed.has(audio) && ac?.createMediaElementSource) {
+      try {
+        ac.createMediaElementSource(audio).connect(effectsBus);
+        routed.add(audio);
+      } catch { /* Fall back to the original media path. */ }
+    }
+    if (!routed.has(audio)) {
+      audio.volume = effectsLevel;
+      direct.add(audio);
+    }
+    const cancel = () => {
+      audio.onended = null;
+      audio.pause();
+      audio.loop = false;
+      audio.currentTime = 0;
+      direct.delete(audio);
+    };
+    audio.loop = loop;
+    audio.currentTime = 0;
+    audio.onended = () => {
+      if (active.get(channel) !== cancel) return;
+      stop(channel);
+      onended?.();
+    };
+    track(channel,cancel);
+    return audio.play().catch(error => {
+      if (active.get(channel) === cancel) stop(channel);
+      throw error;
     });
   }
 
   function play(key, offset = 0) {
+    if (!KEYS.includes(key)) return;
     stop(key);
     if (modes[key] === 'synth') {
       playBuiltin(key, offset);
     } else if (modes[key] === 'local') {
       const audio = localCache.get(key)?.audio;
       if (!audio) return;
-      audio.loop = key === 'countdown' || key === 'resultsBuildup';
-      audio.currentTime = 0;
-      audio.play().catch(() => {});
-      active.set(key, () => { audio.pause(); audio.loop = false; audio.currentTime = 0; });
+      playLocal(audio,key,key === 'countdown' || key === 'resultsBuildup').catch(() => {});
     }
   }
 
   function stopAll() {
+    music?.stop(true);
     stopCountdown();
     for (const key of active.keys()) stop(key);
   }
@@ -571,27 +650,25 @@
 
   // 本番と同じ音源・区間を使い、試聴だけを独立して止める。
   function createPreview(key) {
-    if (modes[key] === 'synth') {
-      const channel = Symbol(key);
-      return {
-        async play() {
-          stop(channel);
-          playBuiltin(key, 0, channel, () => this.onended?.());
-        },
-        pause() { stop(channel); }
-      };
-    }
-    if (modes[key] !== 'local') return null;
-    const source = localCache.get(key);
-    return source ? new Audio(source.url) : null;
+    const local = modes[key] === 'local' && localCache.get(key);
+    if (!local && modes[key] !== 'synth') return null;
+    const channel = Symbol(key);
+    return {
+      async play() {
+        stop(channel);
+        const done = () => this.onended?.();
+        if (local) return playLocal(new Audio(local.url), channel, false, done);
+        playBuiltin(key, 0, channel, done);
+      },
+      pause() { stop(channel); }
+    };
   }
 
   // 任意ファイルを試聴（保存はしない）
   function previewFile(file) {
     if (!file) return;
     const url = URL.createObjectURL(file);
-    const a = new Audio(url);
-    a.play().catch(() => {});
+    playLocal(new Audio(url),Symbol('file'),false).catch(() => {});
     setTimeout(() => { try { URL.revokeObjectURL(url); } catch (_) {} }, 10000);
   }
   function previewSynth(key) {
@@ -639,9 +716,15 @@
   function playResultsReveal() { play('resultsReveal'); }
   function playResultsApplause() { play('resultsApplause'); }
 
+  const controls = document.getElementById('music-controls');
+  if (controls && global.QuizMusic) {
+    music = global.QuizMusic.mount(controls, { context: ensureCtx, setEffects });
+  }
+  global.addEventListener('pagehide', stopAll);
   global.QuizSound = {
     KEYS,
     play, unlock, stop, stopAll,
+    update: state => music?.update(state),
     setMode, getMode,
     setLocalFile, clearLocalFile, getLocalName,
     previewFile, previewSynth, createPreview,

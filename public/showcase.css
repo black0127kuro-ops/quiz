@@ -57,6 +57,14 @@ progress::-moz-progress-bar { background: var(--signal); }
 #scenes button[aria-current] { background: #e7ebff; color: var(--link); }
 #scenes canvas { width: 27%; border-radius: 6px; }
 #scenes small { margin-left: auto; color: var(--muted); font: 500 14px/1 var(--font-number); white-space: nowrap; }
+main #music-controls { margin-block: 22px 32px; background: white; }
+main .mix-sliders { grid-template-columns: minmax(0,1fr); }
+@media (min-width: 821px) {
+  main #music-controls { display: grid; grid-template-columns: 1.15fr 1fr; column-gap: 30px; align-items: center; padding: 18px 24px; }
+  main #music-controls .mix-head { grid-column: 1 / -1; }
+  main #music-controls .mix-detail { grid-column: 1; }
+  main #music-controls .mix-sliders { grid-column: 2; grid-row: 2; margin: 0; }
+}
 @media (max-width: 960px) {
   .gallery { grid-template-columns: minmax(0, 1fr) 265px; }
   #scenes canvas { width: 24%; }
@@ -76,6 +84,9 @@ progress::-moz-progress-bar { background: var(--signal); }
   .options { margin: 0 2px 4px; }
 }
 @media (max-width: 510px) {
+  .gallery-title { flex-wrap: wrap; }
+  .site-header-inner { gap: 8px; }
+  .help-link { font-size: 13px; }
   .brand { font-size: 18px; }
   #play-all { padding: 6px 12px; font-size: 14px; gap: 7px; }
   .player, #scenes { border-radius: 12px; }

@@ -7,13 +7,14 @@
   <link rel="icon" href="/signal.svg?v=2" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css" />
   <link rel="stylesheet" href="/theme.css?v=hayaoshia" />
-  <link rel="stylesheet" href="/host.css?v=teams2" />
+  <link rel="stylesheet" href="/host.css?v=studio3" />
+  <link rel="stylesheet" href="/music.css?v=1">
   <link rel="stylesheet" href="/teams.css?v=1">
   <link rel="stylesheet" href="/host-teams.css?v=1">
-  <link rel="stylesheet" href="/item-motion.css" />
+  <link rel="stylesheet" href="/item-motion.css?v=motion2" />
   <link rel="stylesheet" href="/item-log.css">
   <link rel="stylesheet" href="/reactions.css">
-  <link rel="stylesheet" href="/show.css">
+  <link rel="stylesheet" href="/show.css?v=studio3">
 </head>
 <body class="host-page">
   <a class="host-skip" href="#main">進行席へ移動</a>
@@ -36,6 +37,8 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V4m0 0c6-5 10 4 16 0v10c-6 4-10-5-16 0"/></svg>
             <span id="host-team-label">チーム分け</span>
           </button>
+          <button id="music-shortcut" class="btn ghost small" type="button" aria-controls="modal-sounds" aria-haspopup="dialog" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 17V6l13-3v12M8 10l13-3"/><ellipse cx="5" cy="18" rx="3.5" ry="3"/><ellipse cx="18" cy="16" rx="3.5" ry="3"/></svg>音楽・効果音</button>
+          <button id="music-stop" class="btn ghost small" type="button" hidden>BGMを停止</button>
         </div>
         <p class="host-status" id="connection-status" role="status">部屋に接続しています…</p>
         <a href="/" id="recovery-link" hidden>入口へ戻る</a>
@@ -43,6 +46,7 @@
       <div class="room-ticket">
         <span class="room-members"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 20v-1a7 5 0 0 1 14 0v1M16 4a4 4 0 0 1 0 8m2 3q4 1 4 5"/></svg><b id="player-count">0</b>人が参加</span>
         <span class="room-label">部屋番号</span><b id="room-code">----</b>
+        <button id="invite" type="button" aria-haspopup="dialog" aria-controls="invite-dialog" disabled><svg aria-hidden="true" viewBox="0 0 22 22"><path d="M1 1h7v7H1zM14 1h7v7h-7zM1 14h7v7H1zM13 14h3v6m-4 0h1m7-7v3m0 4v1"/></svg>招待</button>
       </div>
     </div>
     <div id="host-workspace" inert>
@@ -54,7 +58,7 @@
               <span class="q-index" id="q-index"></span>
             </div>
             <div class="stage-body">
-              <p id="stage-prompt" class="stage-prompt">問題を準備しましょう</p>
+              <p id="stage-prompt" class="stage-prompt">問題を用意する</p>
               <div class="stage-actions" id="stage-actions" hidden>
                 <button id="prepare-first" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>問題を追加</button>
                 <button id="prepare-set" type="button">セットを開く</button>
@@ -264,7 +268,7 @@
         <aside class="host-options">
           <h2>進行の設定</h2>
           <details>
-            <summary>文字の速さ・効果音</summary>
+            <summary>文字の速さ・音楽・効果音</summary>
             <label for="speed">問題文を流す速さ</label>
             <div class="speed-row">
               <span>遅</span>
@@ -273,7 +277,7 @@
               <output id="speed-val" for="speed">約7字／秒</output>
             </div>
             <p id="speed-race-note" class="muted-note" hidden>一斉回答の締切までは、問題文の速さを変更できません。</p>
-            <button id="btn-open-sounds" class="btn ghost small">効果音を設定</button>
+            <button id="btn-open-sounds" class="btn ghost small">音楽・効果音</button>
           </details>
           <details>
             <summary>お助けアイテム</summary>
@@ -336,7 +340,7 @@
     </div>
   </main>
   <footer class="site-footer">
-    <p class="site-footer-nav"><a href="/terms.html" target="_blank" rel="noopener">利用規約</a></p>
+    <p class="site-footer-nav"><a href="/terms" target="_blank" rel="noopener">利用規約</a></p>
     <p class="site-footer-copy">クイズハヤオシア</p>
   </footer>
 
@@ -443,12 +447,37 @@
   </dialog>
 
   <!-- ===== 効果音設定モーダル ===== -->
-  <dialog id="modal-sounds" aria-label="効果音" class="modal-backdrop" role="dialog" aria-modal="true">
+  <dialog id="confirm-action" class="modal-backdrop" aria-labelledby="action-title" aria-describedby="action-notice">
+    <form method="dialog" class="modal">
+      <h2 id="action-title"></h2>
+      <p id="action-notice"></p>
+      <div class="close-row">
+        <button type="submit" class="btn ghost" value="cancel" autofocus>キャンセル</button>
+        <button type="submit" class="btn" id="action-accept" value="accept"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="invite-dialog" class="modal-backdrop" aria-labelledby="invite-title">
     <div class="modal">
-      <h2>効果音</h2>
+      <h2 id="invite-title">参加者を招待</h2>
+      <p>部屋番号 <strong id="invite-code"></strong></p>
+      <img id="invite-image" hidden alt="この部屋の参加画面を開く二次元コード">
+      <p id="invite-note">読み取ると部屋番号が入った状態で開きます。</p>
+      <div id="invite-tools"><input id="invite-url" type="url" readonly aria-label="参加用リンク"><button id="invite-copy" type="button" class="btn">コピー</button></div>
+      <p id="invite-feedback" role="status"></p>
+      <button type="button" class="btn ghost" data-close-modal="invite-dialog">閉じる</button>
+    </div>
+  </dialog>
+
+  <dialog id="modal-sounds" aria-label="音楽・効果音" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal">
+      <div class="sound-heading"><h2>音楽・効果音</h2><button type="button" class="btn ghost small" data-close-modal="modal-sounds" autofocus>閉じる</button></div>
       <p class="muted-note">
-        音は司会の端末で鳴ります。自分で作った音源や、会場での再生が許可された音源を選んでください。保存先はこのブラウザだけです。<a href="/showcase.html" target="_blank" rel="noopener">映像と音を試す</a>
+        音は司会の端末から流れます。<a href="/showcase.html" target="_blank" rel="noopener">映像と音を試す</a>
       </p>
+      <div id="music-controls"></div>
+      <p class="muted-note">マイ音源はこのブラウザだけに保存します。自作の音源か、会場での再生や配信など、今回の用途で使える音源を選んでください。</p>
       <div id="sounds-config" class="sound-grid"></div>
       <p id="sound-feedback" class="muted-note" role="status"></p>
       <div class="close-row">
@@ -463,6 +492,7 @@
   <dialog id="results-backdrop" aria-label="結果発表" class="results-backdrop" role="dialog" aria-modal="true">
     <div class="results-modal">
       <h2 id="results-title">結果発表</h2>
+      <p role="status" id="results-error"></p>
       <div id="podium" class="podium"></div>
       <div class="results-actions" id="results-actions" style="display:none;">
         <button id="btn-replay-quiz" class="btn good">同じ問題でもう一度</button>
@@ -478,7 +508,7 @@
       <h2>キーボード操作</h2>
       <p class="muted-note">入力欄にフォーカスがあるときは無効になります。</p>
       <div class="shortcut-help" style="margin-top:10px;">
-        <div><kbd>Space</kbd> 状況に応じて：出題開始 / 続きを流す / 次の問題へ</div>
+        <div><kbd>Space</kbd> 出題・再開・次の問題へ</div>
         <div><kbd>O</kbd> または <kbd>1</kbd> 正解</div>
         <div><kbd>X</kbd> または <kbd>2</kbd> 不正解</div>
         <div><kbd>N</kbd> 次の問題を用意</div>
@@ -494,20 +524,22 @@
   </dialog>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/sound.js?v=hayaoshia"></script>
+  <script src="/music.js?v=1"></script>
+  <script src="/sound.js?v=studio1"></script>
   <script src="/presets.js"></script>
   <script src="/answer-formats.js?v=spot2"></script>
   <script src="/quiz-sets-store.js"></script>
   <script src="/items-catalog.js?v=1"></script>
-  <script src="/item-art.js"></script>
-  <script src="/item-motion.js"></script>
+  <script src="/item-art.js?v=motion2"></script>
+  <script src="/item-motion.js?v=motion2"></script>
   <script src="/item-log.js"></script>
   <script src="/reactions.js"></script>
   <script src="/lettering.js"></script>
-  <script src="/show-art.js?v=teams1"></script>
-  <script src="/show.js?v=teams1"></script>
+  <script src="/show-art.js?v=studio3"></script>
+  <script src="/show.js?v=studio3"></script>
   <script src="/teams.js?v=1"></script>
   <script src="/host-teams.js?v=1"></script>
-  <script src="/host.js?v=teams2"></script>
+  <script src="/invite.js?v=1"></script>
+  <script src="/host.js?v=motion2"></script>
 </body>
 </html>

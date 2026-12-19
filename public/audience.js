@@ -1,12 +1,17 @@
 /* global io, QuizTeamStage */
 (() => {
   const el = id => document.getElementById(id);
+  if (typeof io !== 'function') {
+    el('connection').textContent = '通信の準備ができませんでした。ページを再読み込みしてください。';
+    el('watch-form').hidden = true;
+    return;
+  }
   const socket = io({ autoConnect: false });
   const show = QuizShow.mount(socket, { projector: true });
   const motion = window.QuizItemMotion.mount(document.querySelector('[data-item-motion]'));
   const answerBoard = window.QuizAnswerBoard.mount(el('answer-board'));
   const question = el('question');
-  const normalizeCode = value => value.normalize('NFKC').trim();
+  const normalizeCode = value => value.normalize('NFKC').replace(/\s/g, '');
   const params = new URLSearchParams(location.search);
   if (params.get('from') === 'guide') {
     el('watch-back').href = '/guide#audience';
@@ -64,7 +69,7 @@
     el('watch-form').hidden = true;
     el('room-code').textContent = code;
     el('join-code').textContent = code;
-    el('site-address').textContent = location.host;
+    QuizInvite.forAudience(code);
     el('aud-room').hidden = false;
     notice('会場に接続しています。');
     socket.connect();
@@ -325,6 +330,8 @@
     full.querySelector('span').textContent = document.fullscreenElement ? '全画面を終了' : '全画面表示';
     full.setAttribute('aria-pressed', String(Boolean(document.fullscreenElement)));
   });
+  window.addEventListener('pagehide', () => socket.disconnect());
+  window.addEventListener('pageshow', e => { if (e.persisted && !el('watch-form').hidden) socket.connect(); });
   if (/^\d{4}$/.test(code)) connectRoom();
   else showEntry(code ? '4桁の部屋番号を入力してください。' : '', Boolean(code));
 })();

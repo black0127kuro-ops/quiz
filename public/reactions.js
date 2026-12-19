@@ -71,7 +71,7 @@
     button.title = button.getAttribute('aria-label') || '';
   }
   let lane = 0;
-  function play(key, nickname) {
+  function play(key, nickname, count = 1) {
     if (!layer || !Object.hasOwn(art, key) || document.hidden) return;
     while (layer.childElementCount >= 8) layer.firstElementChild.remove();
     const bubble = document.createElement('span');
@@ -82,6 +82,12 @@
     bubble.style.setProperty('--dx', side === 'left' ? '5vw' : '-5vw');
     lane = (lane + 1) % 8;
     bubble.append(sticker(key));
+    if (count > 1) {
+      const total = document.createElement('b');
+      total.className = 'rx-count';
+      total.textContent = '×' + count;
+      bubble.append(total);
+    }
     layer.append(bubble);
     setTimeout(() => bubble.remove(), reduced.matches ? 1000 : 2600);
   }

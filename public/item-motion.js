@@ -1,6 +1,6 @@
 /* global ITEM_CATALOG, QuizItemArt */
 (() => {
-  const catalog = new Map(ITEM_CATALOG.map(item => [item.id, item]));
+  const catalog = new Map(typeof ITEM_CATALOG === 'undefined' ? [] : ITEM_CATALOG.map(item => [item.id, item]));
   const phases = new Set(['use', 'activate', 'block']);
   const attacks = new Set(['delay5', 'flip', 'flash', 'slow2x', 'timestop', 'mirror']);
   const rewards = new Set(['bonusQ', 'lucky3', 'jackpot', 'underdog2x', 'steal_stealth']);
@@ -82,7 +82,7 @@
       QuizItemArt.frame(ctx, event, progress);
     }
     function warm() {
-      if (warmed) return;
+      if (warmed || !window.QuizItemArt?.prepare) return;
       warmed = true;
       QuizItemArt.prepare()?.then(() => {
         const event = current || preview;

@@ -12,12 +12,22 @@
     return;
   }
 
-  if (typeof io !== 'function') {
-    document.getElementById('connection').textContent = '通信の準備ができませんでした。ページを再読み込みしてください。';
+  if (typeof io !== 'function' || !window.QuizAnswerFormats || !window.QuizAnswerBoard ||
+      !window.QuizTeams || !window.QuizTeamSeat) {
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'btn ghost';
+    retry.textContent = '再読み込み';
+    retry.onclick = () => location.reload();
+    document.getElementById('connection').replaceChildren('回答席を読み込めませんでした。通信状況を確認してください。', retry);
+    document.getElementById('btn-home').textContent = '入口に戻る';
     document.getElementById('btn-home').onclick = () => location.replace('/?code=' + code);
     return;
   }
-  const socket = io({ transports: ['polling', 'websocket'], reconnection: true });
+  const options = { transports: ['polling', 'websocket'], reconnection: true };
+  const sync = window.QuizRoomSync;
+  const socket = io(sync ? sync.options(options) : options);
+  const onState = sync ? handler => sync.listen(socket, handler) : handler => socket.on('state', handler);
   window.addEventListener('pagehide', () => {
     try {
       if (sessionStorage.getItem(tokenKey)) sessionStorage.setItem('playerReturnUntil:' + code, String(Date.now() + 60000));
@@ -30,21 +40,39 @@
 
   const tokenKey = 'playerToken:' + code;
   const draftKey = 'answerDraft:' + code;
+  // Keep a working copy through a drop even if the tab is out of storage.
+  let seatToken, savedDraft;
+  try {
+    seatToken = sessionStorage.getItem(tokenKey);
+    savedDraft = JSON.parse(sessionStorage.getItem(draftKey));
+  } catch { /* The current connection still works without saved data. */ }
+  // Reuse this nonce only while waiting for the first seat acknowledgement.
+  const joinNonce = !seatToken && Array.from(crypto.getRandomValues(new Uint8Array(32)),
+    byte => byte.toString(16).padStart(2, '0')).join('');
   function saveDraft(turn, value) {
+    if (!turn && !savedDraft) return;
+    savedDraft = turn ? { turn, value } : null;
     try {
-      if (turn) sessionStorage.setItem(draftKey, JSON.stringify({ turn, value }));
+      if (turn) sessionStorage.setItem(draftKey, JSON.stringify(savedDraft));
       else sessionStorage.removeItem(draftKey);
     } catch { /* A full store must not interrupt an answer. */ }
   }
   function restoreDraft(turn) {
-    try {
-      const draft = JSON.parse(sessionStorage.getItem(draftKey));
-      if (draft?.turn === turn) return draft.value;
-    } catch { /* Ignore an unreadable draft. */ }
+    if (savedDraft?.turn === turn) return savedDraft.value;
   }
-  const motion = window.QuizItemMotion.mount(document.querySelector('.button-column [data-item-motion]'));
+  function forgetSeat() {
+    seatToken = null;
+    try {
+      sessionStorage.removeItem(tokenKey);
+      sessionStorage.removeItem('playerReturnUntil:' + code);
+    } catch { /* Storage can be unavailable on the way out as well. */ }
+  }
+  // If an optional illustration or effect fails to load, keep the controls usable.
+  const itemMotion = window.QuizItemArt && window.QuizItemMotion;
+  const noMotion = { clear() {}, setEnabled() {}, play() {} };
+  const motion = itemMotion?.mount(document.querySelector('.button-column [data-item-motion]')) || noMotion;
   const handMount = document.querySelector('[data-item-motion="hand"]');
-  const handMotion = window.QuizItemMotion.mount(handMount);
+  const handMotion = itemMotion?.mount(handMount) || noMotion;
   let handItemId = null;
   function clearMotion() {
     motion.clear();
@@ -53,6 +81,7 @@
   const connection = document.getElementById('connection');
   let joined = false;
   let restoringText = false;
+  let recoveringSeat = false;
   const portrait = document.getElementById('seat-avatar');
   let entryAvatar;
   try {
@@ -84,9 +113,11 @@
     saveDraft(null);
     clearMotion();
     joined = false;
-    sessionStorage.setItem('joinError', message);
-    sessionStorage.setItem('playerRoom', code);
-    sessionStorage.setItem('playerNick', nick);
+    try {
+      sessionStorage.setItem('joinError', message);
+      sessionStorage.setItem('playerRoom', code);
+      sessionStorage.setItem('playerNick', nick);
+    } catch { /* Navigation must still work. */ }
     socket.disconnect();
     location.replace('/');
   }
@@ -96,22 +127,31 @@
     invalid_player_token: '前回の参加情報の期限が切れました。もう一度参加してください。',
     rate_limited: '少し時間を置いて、もう一度参加してください。'
   };
-  socket.on('connect', () => {
-    const playerToken = sessionStorage.getItem(tokenKey);
-    socket.timeout(10000).emit('joinRoom', { code, nickname: nick, playerToken, avatar: maker?.value || '' }, (error, res) => {
+  function joinSeat() {
+    const request = { code, nickname: nick, avatar: maker?.value || '' };
+    if (seatToken) request.playerToken = seatToken;
+    else request.joinNonce = joinNonce;
+    const connectionId = socket.id;
+    socket.timeout(10000).emit('joinRoom', request, (error, res) => {
+      if (!socket.connected || socket.id !== connectionId || joined) return;
       if (error) {
-        if (socket.connected) socket.disconnect().connect();
+        connection.textContent = '入室の確認に時間がかかっています。もう一度確認しています。';
+        joinSeat();
         return;
       }
       if (!res || !res.ok) {
-        if (['invalid_player_token', 'room_not_found'].includes(res?.error)) sessionStorage.removeItem(tokenKey);
+        if (['invalid_player_token', 'room_not_found'].includes(res?.error)) forgetSeat();
         backToEntry(joinErrors[res?.error] || '部屋に入れませんでした。もう一度参加してください。');
         return;
       }
-      sessionStorage.setItem(tokenKey, res.playerToken);
-      sessionStorage.setItem('playerRoom', code);
-      sessionStorage.setItem('playerNick', res.nickname || nick);
+      seatToken = res.playerToken;
+      try {
+        sessionStorage.setItem(tokenKey, seatToken);
+        sessionStorage.setItem('playerRoom', code);
+        sessionStorage.setItem('playerNick', res.nickname || nick);
+      } catch { /* Keep using the in-memory token on automatic reconnect. */ }
       document.getElementById('me-nick').textContent = res.nickname || nick;
+      recoveringSeat = Boolean(myPlayerId);
       myPlayerId = res.playerId;
       resetText();
       myItemEffects = res.itemEffects || {};
@@ -121,7 +161,7 @@
       maker?.sync(res.avatar);
       allowAvatar(lastState);
       // A return link restores the seat. Only an explicit edit at the entrance overrides it.
-      if (playerToken && entryAvatar?.edited && entryAvatar.avatar !== res.avatar) {
+      if (request.playerToken && entryAvatar?.edited && entryAvatar.avatar !== res.avatar) {
         const selected = entryAvatar.avatar;
         updateAvatar(selected).then(() => maker?.sync(selected)).catch(err => {
           if (joined) {
@@ -134,7 +174,8 @@
       connection.hidden = true;
       submittedTurn = null;
     });
-  });
+  }
+  socket.on('connect', joinSeat);
   function showConnection(text) {
     clearMotion();
     joined = false;
@@ -143,6 +184,7 @@
     connection.hidden = false;
     hideAnswerBanner();
     hideAutoBanner();
+    resetBuzzRequest();
     itemRequestPending = false;
     renderItemsGrid();
     updateBuzzButton(lastState);
@@ -150,7 +192,7 @@
   socket.on('disconnect', () => showConnection('通信が途切れました。元の席に再接続しています。'));
   socket.on('connect_error', () => showConnection('サーバーに接続できません。自動で再接続します。'));
   socket.on('sessionReplaced', () => {
-    sessionStorage.removeItem(tokenKey);
+    forgetSeat();
     backToEntry('別のタブで回答席が開かれました。そちらに戻ってください。');
   });
   const leaveDialog = document.getElementById('leave-dialog');
@@ -178,9 +220,11 @@
         connection.textContent = '退室を確認できません。通信が戻ったら、もう一度お試しください。';
         return;
       }
-      sessionStorage.removeItem(tokenKey);
-      sessionStorage.removeItem('playerRoom');
-      sessionStorage.removeItem('playerNick');
+      forgetSeat();
+      try {
+        sessionStorage.removeItem('playerRoom');
+        sessionStorage.removeItem('playerNick');
+      } catch { /* Still leave when storage is unavailable. */ }
       saveDraft(null);
       location.replace('/');
     });
@@ -208,7 +252,8 @@
   });
 
   // 押ボタンデザイン切替（localStorage に永続化）
-  const BUZZ_SKINS = QuizBuzzerArt.skins;
+  const BUZZ_SKINS = window.QuizBuzzerArt?.skins || [];
+  const bindPress = window.bindBuzzerPress || (() => () => {});
   const SKIN_KEY = 'quiz-buzzer-skin';
   const skinBar = document.getElementById('buzz-skin-bar');
   const buzzBtnEarly = document.getElementById('buzz');
@@ -235,12 +280,17 @@
     btn.title = skin.label;
     btn.setAttribute('aria-label', skin.label);
     btn.append(QuizBuzzerArt.create(skin.id), skin.label);
-    const tap = bindBuzzerPress(btn);
+    const tap = bindPress(btn);
     btn.addEventListener('click', event => { tap(event); applyBuzzSkin(skin.id); });
     skinBar.appendChild(btn);
   });
   const savedSkin = readPreference(SKIN_KEY);
-  applyBuzzSkin(BUZZ_SKINS.some(s => s.id === savedSkin) ? savedSkin : 'default');
+  if (BUZZ_SKINS.length) applyBuzzSkin(savedSkin);
+  else {
+    buzzBtnEarly.className = 'btn full';
+    buzzBtnEarly.textContent = '早押し';
+    document.getElementById('button-settings').hidden = true;
+  }
 
   // -------------------- お助けアイテム --------------------
   const itemsPanel = document.getElementById('items-panel');
@@ -256,7 +306,12 @@
   let flashTimer = null;
 
   function appendItemFeed(msg) {
-    window.QuizItemLog.append(itemFeedList, msg);
+    if (window.QuizItemLog && window.QuizItemArt) QuizItemLog.append(itemFeedList, msg);
+    else {
+      const line = document.createElement('p');
+      line.textContent = msg.text;
+      itemFeedList.replaceChildren(line);
+    }
     itemFeedPanel.hidden = false;
   }
   function applyItemVisuals() {
@@ -295,12 +350,19 @@
     if (itemsPanel) itemsPanel.style.display = on ? '' : 'none';
     if (itemFeedPanel) itemFeedPanel.hidden = !itemFeedList.childElementCount;
   }
+  let itemGridKey;
   function renderItemsGrid() {
     const items = window.ITEM_CATALOG;
     if (!itemsGrid || !items) return;
     updateItemsPanelsVisibility();
     if (!itemsFeatureOn()) return;
     const windowOpen = joined && socket.connected && lastState?.itemWindowOpen === true;
+    // Another seat's update should not replace a button during a tap or
+    // restart the animation in the player's hand.
+    const key = JSON.stringify([itemInventory, windowOpen, lastState?.itemsEnabled, itemRequestPending,
+      Boolean(QuizTeamSeat.current), handItemId]);
+    if (key === itemGridKey) return;
+    itemGridKey = key;
     const rows = [];
     let handIndex = 0;
     for (const item of items) {
@@ -321,7 +383,7 @@
         <span class="name">${escapeHtml(item.name)}</span><span class="uses">手持ち ${count}</span></span>
         <span class="item-desc">${escapeHtml(desc)}</span>
         <span class="item-desc">この試合の使用回数　${used}／${limit}${enabled ? '' : ' · この種類はオフです'}</span>`;
-      btn.querySelector('.item-btn-head').prepend(QuizItemArt.icon(item.id));
+      if (window.QuizItemArt) btn.querySelector('.item-btn-head').prepend(QuizItemArt.icon(item.id));
       btn.addEventListener('click', () => {
         if (btn.disabled || itemRequestPending || !socket.connected) return;
         itemRequestPending = true;
@@ -394,6 +456,11 @@
   let availableText = '';
   let lastDrawAt = 0;
   let drawTimer;
+  function visiblePrefix(length) {
+    // The paced item effects must not expose half a surrogate pair.
+    if (length < availableText.length && /[\uD800-\uDBFF]/.test(availableText[length - 1])) length++;
+    return availableText.slice(0, length);
+  }
   function resetText() {
     clearTimeout(drawTimer);
     clearTimeout(flashTimer);
@@ -419,26 +486,31 @@
     if (typedEl.textContent === availableText) return;
     const length = paced ? Math.min(availableText.length, typedEl.textContent.length + 1) : availableText.length;
     const following = questionScroll.scrollTop + questionScroll.clientHeight >= questionScroll.scrollHeight - 2;
-    typedEl.textContent = availableText.slice(0, length);
+    typedEl.textContent = visiblePrefix(length);
     if (length) boardWait.hidden = true;
     if (following && questionScroll.scrollHeight > questionScroll.clientHeight) {
       questionScroll.scrollTop = questionScroll.scrollHeight;
     }
     lastDrawAt = performance.now();
-    if (length < availableText.length) drawTimer = setTimeout(showAvailableText, getRevealIntervalMs());
+    if (typedEl.textContent.length < availableText.length) drawTimer = setTimeout(showAvailableText, getRevealIntervalMs());
   }
   let buzzRetryTimer;
+  function resetBuzzRequest() {
+    clearTimeout(buzzRetryTimer);
+    sentBuzz = false;
+  }
   let keyboardBuzz = false;
   let keyboardMode = false;
   document.addEventListener('pointerdown', () => { keyboardMode = false; }, { passive: true });
-  const pressBuzz = bindBuzzerPress(buzzBtn);
+  const pressBuzz = bindPress(buzzBtn);
   function submitBuzz(event) {
     if (!joined || !socket.connected || buzzBtn.disabled || sentBuzz) return;
     sentBuzz = true;
     keyboardBuzz = event.type !== 'pointerdown';
+    // The server ranks by arrival. Send before laying out the controls.
+    socket.emit('buzz', { qNumber: lastState.qNumber, questionStartedAt: lastState.questionStartedAt });
     pressBuzz(event);
     updateBuzzButton(lastState);
-    socket.emit('buzz', { qNumber: lastState.qNumber, questionStartedAt: lastState.questionStartedAt });
     clearTimeout(buzzRetryTimer);
     buzzRetryTimer = setTimeout(() => {
       sentBuzz = false;
@@ -466,11 +538,15 @@
   });
 
   // リアクション送信
+  let nextReactionAt = 0;
   document.getElementById('reaction-bar').addEventListener('click', (e) => {
     const t = e.target.closest('.reaction-btn');
     if (!t) return;
     const emoji = t.getAttribute('data-emoji');
-    if (emoji && joined && socket.connected) socket.emit('reaction', { emoji });
+    const now = performance.now();
+    if (!emoji || !joined || !socket.connected || now < nextReactionAt) return;
+    nextReactionAt = now + 350;
+    socket.volatile.emit('reaction', { emoji });
   });
 
   // -------------------- Socket events --------------------
@@ -530,7 +606,7 @@
     }
     for (const row of oldRows.values()) row.remove();
   }
-  socket.on('state', (state) => {
+  onState((state) => {
     const previous = lastState;
     if ((lastState?.answeringId === myPlayerId && state.answeringId !== myPlayerId) ||
         (previous?.race && (state.questionSettled || state.qNumber !== previous.qNumber ||
@@ -541,12 +617,15 @@
     const motionEnabled = state.itemsEnabled && state.hostConnected !== false && !state.results;
     motion.setEnabled(motionEnabled);
     handMotion.setEnabled(motionEnabled);
-    serverClockOffset = (state.serverNow ?? Date.now()) - performance.now();
+    const measuredOffset = (state.serverNow ?? Date.now()) - performance.now();
+    // A delayed update must not add seconds back to a running countdown.
+    serverClockOffset = previous && !recoveringSeat ? Math.max(serverClockOffset, measuredOffset) : measuredOffset;
     itemInventory.enabled = state.itemsEnabled === true;
-    sentBuzz = false;
     connection.hidden = joined && state.hostConnected !== false;
-    if (joined && !state.hostConnected) connection.textContent = ongoingRace(state)
-      ? '司会が再接続中です。一斉回答は続いています。' : '司会の再接続を待っています。';
+    if (joined && !state.hostConnected) connection.textContent = state.race && answeringContinues(state)
+      ? '司会が再接続中です。一斉回答は続いています。'
+      : answeringContinues(state) ? '司会が再接続中です。回答時間は続いています。'
+      : '司会の再接続を待っています。';
 
     if (state.questionSettled && state.questionActive) {
       clearTimeout(flashTimer);
@@ -561,7 +640,7 @@
       const gateOnServer = state.questionStartedAt + (myItemEffects.delayMs || 0);
       revealGateOpenAt = gateOnServer - serverClockOffset;
       const elapsed = Math.max(0, roomTime() - gateOnServer);
-      typedEl.textContent = availableText.slice(0, Math.floor(elapsed / interval));
+      typedEl.textContent = visiblePrefix(Math.floor(elapsed / interval));
       lastDrawAt = performance.now() - (elapsed % interval);
       restoringText = false;
     } else if (restoringText) revealGateOpenAt = Infinity;
@@ -576,7 +655,7 @@
     renderRanking(state);
     if (state.showScoreToPlayers) renderScoreboard(state);
     else { scoreList.replaceChildren(); scoreList.scoreSignature = null; }
-    if (state.hostConnected || ongoingRace(state)) {
+    if (state.hostConnected || answeringContinues(state)) {
       updateAnswerBanner(state);
       updateAutoBanner(state);
     } else {
@@ -584,6 +663,10 @@
       hideAutoBanner();
     }
     updateBuzzButton(state);
+    if (recoveringSeat) {
+      recoveringSeat = false;
+      answerBoard.retryImage?.();
+    }
 
     stage.classList.toggle('live-question', !!state.questionActive);
     qIndexEl.textContent = state.questionActive ? `第${state.qNumber}問` : '問題';
@@ -618,7 +701,6 @@
     if (me) meScore.textContent = me.score || 0;
     if (me && maker && maker.value !== (me.avatar || '')) maker.sync(me.avatar);
 
-    updateItemsPanelsVisibility();
     renderItemsGrid();
   });
 
@@ -652,7 +734,7 @@
       handItemId = res.itemId;
       renderItemsGrid();
       handMotion.play({ itemId: res.itemId, phase: 'use' });
-      itemMessage.classList.add('seat-sr');
+      itemMessage.classList.toggle('seat-sr', Boolean(itemMotion));
       itemMessage.textContent = res.message || 'アイテムを使いました。';
       return;
     }
@@ -793,7 +875,7 @@
     renderJudgement(result);
   });
   socket.on('roomClosed', () => {
-    sessionStorage.removeItem(tokenKey);
+    forgetSeat();
     backToEntry('部屋が終了しました。新しい部屋番号で参加できます。');
   });
 
@@ -815,7 +897,7 @@
   socket.on('showExplanation', showExplanation);
   socket.on('hideExplanation', hideExplanationBanner);
 
-  QuizShow.mount(socket, { dialog: resultsDialog });
+  if (window.QuizArt) window.QuizShow?.mount(socket, { dialog: resultsDialog });
   const viewResults = document.getElementById('view-results');
   viewResults.addEventListener('click', () => resultsDialog.showModal());
   function showResults(players) {
@@ -863,8 +945,8 @@
   });
 
   // リアクション受信
-  socket.on('reaction', ({ emoji, nickname }) => {
-    window.QuizReactions.play(emoji, nickname);
+  socket.on('reaction', ({ emoji, nickname, count }) => {
+    window.QuizReactions?.play(emoji, nickname, count);
   });
 
   // -------------------- helpers --------------------
@@ -895,8 +977,13 @@
     }, 1800);
   }
 
+  let rankingKey;
   function renderRanking(state) {
     const racing = QuizTeamSeat.current?.racing;
+    const key = JSON.stringify([myPlayerId, QuizTeamSeat.current?.team.id, racing, state.answeringId,
+      state.missed, state.buzzes, state.buzzes.map(b => state.players.find(p => p.id === b.socketId)?.avatar)]);
+    if (rankingKey === key) return;
+    rankingKey = key;
     rankingList.innerHTML = '';
     state.buzzes.forEach((b, i) => {
       const li = document.createElement('li');
@@ -964,8 +1051,10 @@
       : state.players;
     renderScores(scoreList, rankPlayers(players));
   }
-  function ongoingRace(state) {
-    return Boolean(state?.race && !state.questionSettled && !state.results);
+  function answeringContinues(state) {
+    // Automatic grading and its server deadline continue during host reconnects.
+    return Boolean((state?.race || (state?.answeringId && state.answerFormat?.type !== 'oral')) &&
+      !state.questionSettled && !state.results);
   }
   function personalDeadline(state) {
     if (state.race) return state.questionStartedAt && state.race.eligibleIds.includes(myPlayerId)
@@ -973,7 +1062,7 @@
     return state.answeringId === myPlayerId ? state.answerDeadline : null;
   }
   function currentAnswerTurn(state) {
-    if (!joined || !socket.connected || (!state?.hostConnected && !ongoingRace(state)) || state.results || state.questionSettled ||
+    if (!joined || !socket.connected || (!state?.hostConnected && !answeringContinues(state)) || state.results || state.questionSettled ||
         !state.answerFormat || state.answerFormat.type === 'oral') return null;
     const deadline = personalDeadline(state);
     if (!deadline || (state.race && deadline <= roomTime())) return null;
@@ -1021,11 +1110,13 @@
     const full = (state?.usedTeamIds?.length || buzzes.length) >= 5;
     const active = joined && socket.connected && state?.hostConnected && state.buzzOpen && (!squad || squad.canBuzz) &&
       !state.results && !state.questionSettled && !titleActive && index < 0 && !answered && !full;
+    // Unrelated roster/score updates may arrive before the server sees our buzz.
+    if (sentBuzz && !active) resetBuzzRequest();
     buzzBtn.disabled = !active || sentBuzz;
     let status = '出題待ち';
     let hint = '';
     if (!joined || !state) { status = '接続中'; hint = '部屋に接続しています。'; }
-    else if (!state.hostConnected && !ongoingRace(state)) { status = '司会の接続待ち'; hint = '接続が戻るまでお待ちください。'; }
+    else if (!state.hostConnected && !answeringContinues(state)) { status = '司会の接続待ち'; hint = '接続が戻るまでお待ちください。'; }
     else if (state.results) { status = '結果発表'; hint = '今回のクイズは終了しました。'; }
     else if (squad?.racing) [status, hint] = QuizTeamSeat.raceStatus(state, turn);
     else if (state.answeringId === myPlayerId) {

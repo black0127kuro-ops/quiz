@@ -14,22 +14,33 @@
     }
   }
   const sampler = document.getElementById('button-sampler');
-  for (const skin of QuizBuzzerArt.skins) {
+  for (const skin of window.QuizBuzzerArt?.skins || []) {
     const button = document.createElement('button');
     button.type = 'button';
     button.append(QuizBuzzerArt.create(skin.id), skin.label);
-    const press = bindBuzzerPress(button);
-    button.addEventListener('pointerdown', event => { if (event.isPrimary && event.button === 0) press(event); });
-    button.addEventListener('click', event => { if (!event.detail) press(event); });
+    const press = window.bindBuzzerPress?.(button);
+    button.addEventListener('pointerdown', event => { if (event.isPrimary && event.button === 0) press?.(event); });
+    button.addEventListener('click', event => { if (!event.detail) press?.(event); });
     sampler.append(button);
   }
+  if (!window.QuizBuzzerArt) sampler.closest('figure').hidden = true;
   const list = document.getElementById('items-guide-table');
   const choice = document.getElementById('animation-choice');
   const use = document.getElementById('preview-use');
   const effect = document.getElementById('preview-effect');
-  const sample = window.QuizItemMotion.mount(document.getElementById('animation-sample'));
-  sample.setEnabled(true);
+  const sample = window.QuizItemArt && window.QuizItemMotion?.mount(document.getElementById('animation-sample'));
+  sample?.setEnabled(true);
   const catalog = window.ITEM_CATALOG || [];
+  if (!catalog.length) {
+    document.getElementById('item-animations').hidden = true;
+    const unavailable = document.createElement('dd');
+    unavailable.textContent = 'アイテム一覧を読み込めませんでした。ページを再読み込みしてください。';
+    list.append(unavailable);
+  } else if (!sample) {
+    for (const part of document.querySelectorAll('#item-animations h4, .animation-demo__stage, .animation-demo__controls')) {
+      part.hidden = true;
+    }
+  }
   function describeItem(element, item, description = item.desc) {
     element.replaceChildren();
     function label(className, text) {
@@ -67,7 +78,8 @@
     const limit = item.once ? 1 : item.maxUses;
     const count = document.createElement('small');
     count.textContent = limit + '回まで';
-    term.append(QuizItemArt.icon(item.id), preview, count);
+    if (window.QuizItemArt) term.append(QuizItemArt.icon(item.id));
+    term.append(preview, count);
     describeItem(detail, item);
     list.append(term, detail);
   }
@@ -76,12 +88,14 @@
     return choice.value === 'shield' ? 'block' : 'activate';
   }
   function selectItem() {
-    const item = window.ITEM_CATALOG.find(entry => entry.id === choice.value);
+    const item = catalog.find(entry => entry.id === choice.value);
+    if (!item) return;
     describeItem(document.getElementById('animation-description'), item);
     effect.textContent = item.id === 'shield' ? '防御時を再生' : '発動時を再生';
-    sample.showPreview(item.id, effectPhase());
+    sample?.showPreview(item.id, effectPhase());
   }
   function replay(phase) {
+    if (!sample) return;
     sample.showPreview(choice.value, phase);
     sample.play({ itemId: choice.value, phase });
   }
@@ -242,11 +256,19 @@
     const feedback = document.getElementById('spot-feedback');
     const reset = document.getElementById('spot-reset');
     const reveal = document.getElementById('spot-reveal');
+    if (!window.QuizAnswerBoard || !window.QuizAnswerFormats) {
+      feedback.textContent = '練習の準備ができませんでした。ページを再読み込みしてください。';
+      return;
+    }
+    feedback.textContent = '練習問題を読み込んでいます。';
     try {
-      const response = await fetch('/examples/answer-formats.json?v=spot2');
+      // The downloadable set includes a second, embedded copy of harbor.webp.
+      // The practice view only needs the target coordinates and explanation.
+      const response = await fetch('/examples/answer-formats.json?practice=1');
       if (!response.ok) throw new Error();
       const { questions } = await response.json();
       const question = questions.find(q => q.format?.type === 'point');
+      if (!question) throw new Error();
       const prompt = { ...QuizAnswerFormats.publicFormat(question), image: '/examples/harbor.webp' };
       let attempt = 1;
       function showAnswer(correct) {
@@ -261,6 +283,7 @@
         if (QuizAnswerFormats.grade(question, value)) return showAnswer(true);
         feedback.textContent = '違う場所に印がついています。「最後を取り消す」で選び直せます。';
       });
+      feedback.textContent = '';
       root.addEventListener('click', () => { if (reset.hidden) feedback.textContent = ''; });
       reveal.addEventListener('click', () => showAnswer(false));
       reveal.hidden = false;
@@ -273,8 +296,22 @@
       });
       board.update(prompt, 1, attempt);
     } catch {
-      feedback.textContent = '練習問題を読み込めませんでした。ページを再読み込みしてください。';
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'btn ghost';
+      retry.textContent = 'もう一度読み込む';
+      retry.addEventListener('click', loadSpotPractice, { once: true });
+      feedback.replaceChildren('練習問題を読み込めませんでした。', retry);
     }
   }
-  loadSpotPractice();
+  if (location.hash === '#spot-practice' || !window.IntersectionObserver) {
+    loadSpotPractice();
+  } else {
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      observer.disconnect();
+      loadSpotPractice();
+    }, { rootMargin: '480px 0px' });
+    observer.observe($('spot-practice'));
+  }
 })();

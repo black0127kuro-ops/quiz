@@ -41,6 +41,11 @@
   aspect-ratio: 1;
   filter: drop-shadow(0 2px 0 #fff) drop-shadow(0 -2px 0 #fff) drop-shadow(2px 0 0 #fff) drop-shadow(-2px 0 0 #fff) drop-shadow(0 7px 8px #101a4333);
 }
+.rx-count {
+  position: absolute; right: -15%; bottom: -4%; padding: .14em .43em;
+  color: #fff; background: #152458; border-radius: 1em;
+  font: 800 clamp(14px, 1.45vw, 26px)/1.1 var(--font-number, sans-serif);
+}
 @media (prefers-reduced-motion:no-preference) {
   .rx-flight { animation: reactionFly 2.6s ease-out forwards; }
 @keyframes reactionFly {

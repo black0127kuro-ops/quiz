@@ -1,12 +1,6 @@
 (() => {
   'use strict';
 
-  if (new URLSearchParams(location.search).get('from') === 'guide') {
-    const help = document.querySelector('.help-link');
-    help.href = '/guide#music';
-    help.textContent = '← 使い方に戻る';
-  }
-
   const scenes = [
     { key: 'opening', label: 'オープニング', duration: 2.5, poster: 1.3 },
     { key: 'question', label: '出題', duration: 2, poster: .9, data: { number: '1' } },

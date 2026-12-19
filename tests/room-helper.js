@@ -30,10 +30,14 @@ async function startRoomServer(t) {
       if (match) resolve('http://127.0.0.1:' + match[1]);
     });
   });
-  return async function connect() {
-    const client = io(url, { transports:['websocket'], forceNew:true, reconnection:false });
+  return async function connect({ live = false } = {}) {
+    const opts = { transports:['websocket'], forceNew:true, reconnection:false };
+    const stream = live ? require('../public/room-sync') : null;
+    const client = io(url, stream ? stream.options(opts) : opts);
     clients.push(client);
-    client.on('state', state => { client.state = state; });
+    const update = state => { client.state = state; };
+    if (stream) stream.listen(client, update);
+    else client.on('state', update);
     await new Promise((resolve, reject) => {
       client.once('connect', resolve);
       client.once('connect_error', reject);

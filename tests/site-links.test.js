@@ -105,6 +105,24 @@ test('retired artwork stays out of the web bundle and QR attribution is availabl
   }
 });
 
+test('classroom assets stay readable with compression on, off, and on partial requests', async t => {
+  const connect = await startRoomServer(t);
+  const { origin } = new URL((await connect()).io.uri);
+  const script = Buffer.from(read('player.js'));
+  const get = headers => fetch(origin + '/player.js?v=test', { headers });
+  const zipped = await get({ 'accept-encoding': 'gzip' });
+  assert.match(zipped.headers.get('vary'), /accept-encoding/i);
+  assert.equal(zipped.headers.get('content-encoding'), 'gzip');
+  assert.ok(Number(zipped.headers.get('content-length')) < script.length / 2);
+  assert.deepEqual(Buffer.from(await zipped.arrayBuffer()), script);
+  const plain = await get({ 'accept-encoding': 'gzip;q=0, identity' });
+  assert.equal(plain.headers.get('content-encoding'), null);
+  assert.deepEqual(Buffer.from(await plain.arrayBuffer()), script);
+  const part = await get({ range: 'bytes=0-15' });
+  assert.equal(part.status, 206);
+  assert.deepEqual(Buffer.from(await part.arrayBuffer()), script.subarray(0,16));
+});
+
 test('local server delivers all linked pages, anchors, styles, scripts, images, and sounds', { timeout: 20000 }, async t => {
   const connect = await startRoomServer(t);
   const { origin } = new URL((await connect()).io.uri);
@@ -143,7 +161,14 @@ test('local server delivers all linked pages, anchors, styles, scripts, images, 
     // Windows may serve a different case than the production server accepts.
     assert.ok(disk.has(file), context + ' has no exact filename match');
     reached.add(file);
-    assert.ok(data.equals(fs.readFileSync(path.join(root, file))), context + ' served a different file');
+    if (request === '/examples/answer-formats.json?practice=1') {
+      const point = JSON.parse(read(file)).questions.find(q => q.format?.type === 'point');
+      point.format.image = '';
+      assert.deepEqual(JSON.parse(data.toString()), { questions: [point] });
+      assert.ok(data.length < 2048);
+    } else {
+      assert.ok(data.equals(fs.readFileSync(path.join(root, file))), context + ' served a different file');
+    }
     if (ext === '.wav' || ext === '.webp') {
       assert.equal(data.toString('ascii', 0, 4), 'RIFF', context);
       assert.equal(data.toString('ascii', 8, 12), ext === '.wav' ? 'WAVE' : 'WEBP', context);

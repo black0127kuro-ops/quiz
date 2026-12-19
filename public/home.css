@@ -77,6 +77,13 @@
   -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none;
 }
 #practice-buzz:focus-visible { outline-color: var(--signal) !important; }
+/* Keep a visible target when the illustrated button could not load. */
+#practice-buzz:empty::before {
+  content: ""; display: block; width: 70%; height: 69%; margin: auto; border-radius: 50%;
+  background: radial-gradient(ellipse at 36% 14%, #ff9f89, #ef3825 50%, #a51421);
+  border: 1cqw solid #74131b; box-shadow: 0 2cqw #481323, 0 3cqw 0 2cqw #121d4c;
+}
+#practice-buzz:empty:is(:active,.is-pressed)::before { transform: translateY(1.5cqw); }
 .practice-stats {
   background: #121d4c; position: relative; z-index: 3; display: flex; justify-content: center; align-items: center; height: 88px;
 }

@@ -1,27 +1,29 @@
-/* global io, QuizTeamStage */
+/* global io */
 (() => {
   const el = id => document.getElementById(id);
+  const params = new URLSearchParams(location.search);
   if (typeof io !== 'function') {
     el('connection').textContent = '通信の準備ができませんでした。ページを再読み込みしてください。';
     el('watch-form').hidden = true;
     return;
   }
-  const socket = io({ autoConnect: false });
-  const show = QuizShow.mount(socket, { projector: true });
-  const motion = window.QuizItemMotion.mount(document.querySelector('[data-item-motion]'));
-  const answerBoard = window.QuizAnswerBoard.mount(el('answer-board'));
+  const options = { autoConnect: false };
+  const sync = window.QuizRoomSync;
+  const socket = io(sync ? sync.options(options) : options);
+  const onState = sync ? handler => sync.listen(socket, handler) : handler => socket.on('state', handler);
+  // A failed effect download should not take the live question off the screen.
+  const show = window.QuizArt && window.QuizShow?.mount(socket, { projector: true });
+  const motion = window.QuizItemArt && window.QuizItemMotion?.mount(document.querySelector('[data-item-motion]'));
+  const answerBoard = window.QuizAnswerFormats && window.QuizAnswerBoard?.mount(el('answer-board'));
+  const teams = window.QuizTeams && window.QuizTeamStage;
   const question = el('question');
   const normalizeCode = value => value.normalize('NFKC').replace(/\s/g, '');
-  const params = new URLSearchParams(location.search);
-  if (params.get('from') === 'guide') {
-    el('watch-back').href = '/guide#audience';
-    el('back-destination').textContent = '使い方に';
-  }
   let code = normalizeCode(params.get('code') || '');
   let state = null;
   let timer = null;
   let shownCharacters = 0;
   let joined = false;
+  let inviteReady = false;
   let drawings = new WeakMap();
 
   // Preserve the existing faces and list positions when the server sends
@@ -41,18 +43,20 @@
     for (const id of ['connection', 'live-notice']) {
       const node = el(id);
       node.hidden = !message || (id === 'connection') !== entry;
-      node.textContent = node.hidden ? '' : message;
+      const text = node.hidden ? '' : message;
+      if (node.textContent !== text) node.textContent = text;
     }
   }
   function showEntry(message, focus = true) {
     document.body.dataset.view = 'entry';
-    QuizTeamStage.clear();
+    teams?.clear();
     el('welcome').hidden = false;
     el('lobby').hidden = true;
     el('reaction-layer').replaceChildren();
-    motion.clear();
-    answerBoard.update(null, 0, null, null);
+    motion?.clear();
+    answerBoard?.update(null, 0, null, null);
     joined = false;
+    inviteReady = false;
     state = null;
     drawings = new WeakMap();
     shownCharacters = 0;
@@ -66,6 +70,7 @@
     el('watch-form').hidden = false;
     el('broadcast').hidden = true;
     el('final-results').hidden = true;
+    el('scores').hidden = true;
     el('aud-room').hidden = true;
     el('aud-answer').hidden = true;
     renderJudgement(null);
@@ -83,7 +88,6 @@
     el('watch-form').hidden = true;
     el('room-code').textContent = code;
     el('join-code').textContent = code;
-    QuizInvite.forAudience(code);
     el('aud-room').hidden = false;
     notice('会場に接続しています。');
     socket.connect();
@@ -102,13 +106,17 @@
     connectRoom();
   });
   el('room-input').addEventListener('input', () => el('room-input').removeAttribute('aria-invalid'));
-  socket.on('connect', () => {
-    const requestedCode = code;
+  function watch() {
+    const connection = socket.id;
     socket.timeout(7000).emit('watchRoom', { code }, (error, res) => {
-      if (code !== requestedCode || !socket.connected) return;
+      // A delayed timeout from the old transport must not empty a new room.
+      if (!socket.connected || socket.id !== connection) return;
       if (error) {
-        showEntry('部屋の応答がありません。もう一度お試しください。');
-        return;
+        if (!state) return showEntry('部屋の応答がありません。もう一度お試しください。');
+        // The projection may be unattended. Rejoin the same room on the
+        // existing connection, without opening a second transport.
+        notice('会場からの応答を待っています。自動で再接続します。');
+        return watch();
       }
       if (!res?.ok) {
         el('room-input').setAttribute('aria-invalid', 'true');
@@ -117,22 +125,24 @@
       }
       joined = true;
     });
-  });
+  }
+  socket.on('connect', watch);
   socket.on('disconnect', reason => {
-    motion.clear();
+    motion?.clear();
     joined = false;
     clearInterval(timer);
     el('aud-answer').hidden = true;
-    if (reason !== 'io client disconnect') notice('通信が途切れました。再接続しています。');
+    if (reason === 'io server disconnect') showEntry('接続が終了しました。もう一度お試しください。');
+    else if (reason !== 'io client disconnect') notice('通信が途切れました。再接続しています。');
   });
   socket.on('connect_error', () => notice('接続を待っています。自動で再接続します。'));
   socket.on('roomClosed', () => showEntry('この部屋の観覧は終了しました。'));
-  socket.on('reaction', ({ emoji, nickname }) => {
-    if (joined) window.QuizReactions.play(emoji, nickname);
+  socket.on('reaction', ({ emoji, nickname, count }) => {
+    if (joined) window.QuizReactions?.play(emoji, nickname, count);
   });
-  socket.on('itemAnimation', event => motion.play(event));
+  socket.on('itemAnimation', event => motion?.play(event));
   for (const event of ['questionPrepared', 'nextQuestion', 'quizReplayed', 'showResults']) {
-    socket.on(event, () => motion.clear());
+    socket.on(event, () => motion?.clear());
   }
   function row(label, name, value) {
     const li = document.createElement('li');
@@ -187,15 +197,17 @@
     el('final-results').hidden = !active;
     el('broadcast').hidden = active || !joined;
     if (active) {
-      if (!changed(el('podium'), [QuizTeamStage.active(state), players])) return;
+      const teamGame = Boolean(state.teams?.length);
+      if (!changed(el('podium'), [teamGame, players])) return;
       const leaders = players.filter(p => p.score === players[0].score);
       const winner = el('winner-line');
-      if (QuizTeamStage.active(state)) {
-        QuizTeamStage.showWinners(state, leaders);
-        list('podium', QuizTeamStage.raceRows(state, players, true), '参加チームはありません。');
+      if (teamGame && teams) {
+        teams.showWinners(state, leaders);
+        list('podium', teams.raceRows(state, players, true), '参加チームはありません。');
       } else {
-        winner.textContent = !leaders.length ? '' : leaders.length === 1 ? leaders[0].nickname + 'さんが優勝' : leaders.length + '人が同点優勝';
-        if (leaders.length === 1) portrait(winner, leaders[0], '1.6em');
+        winner.textContent = !leaders.length ? '' : leaders.length === 1 ? leaders[0].nickname + (teamGame ? 'が優勝' : 'さんが優勝')
+          : leaders.length + (teamGame ? 'チームが同点優勝' : '人が同点優勝');
+        if (leaders.length === 1 && !teamGame) portrait(winner, leaders[0], '1.6em');
         peopleList('podium', players, '参加者はいません。');
       }
     }
@@ -220,7 +232,7 @@
       return;
     }
     const player = state?.players.find(p => p.id === judgement.socketId);
-    const team = QuizTeamStage.find(state, judgement.teamId || player?.teamId);
+    const team = teams?.find(state, judgement.teamId || player?.teamId);
     const name = (team ? team.name + '　' : '') + (judgement.nickname || player?.nickname || '回答者');
     const correct = judgement.type === 'correct';
     const verdict = correct ? '正解' : judgement.auto ? '時間切れ・不正解' : '不正解';
@@ -255,7 +267,7 @@
     const deadline = racing ? s.race.deadline : who ? s.answerDeadline : s.autoAdvanceDeadline;
     el('aud-answer').hidden = !deadline || (!racing && !s.hostConnected) || !joined;
     if (el('aud-answer').hidden) return;
-    const team = QuizTeamStage.find(s, who?.teamId);
+    const team = teams?.find(s, who?.teamId);
     const label = el('aud-who');
     if (racing) drawings.delete(label);
     else if (changed(label, [team?.name, who?.nickname, who?.avatar])) {
@@ -274,7 +286,7 @@
         const open = s.race.eligibleIds.filter(id => s.race.deadlines[id] > deadline - ms).length;
         const status = '提出' + s.race.submittedIds.length + '人　受付中' + open + '人';
         if (el('aud-who').textContent !== status) el('aud-who').textContent = status;
-      } else if (ms <= 3000 && ms > 0) show.countdown(deadline, ms);
+      } else if (ms <= 3000 && ms > 0) show?.countdown(deadline, ms);
       el('aud-answer').style.setProperty('--remaining', Math.min(100, ms * 100 / limit) + '%');
       el('aud-answer').classList.toggle('closing', remain <= 3);
       el('aud-timer').textContent = String(remain);
@@ -290,17 +302,30 @@
     if (s.answeringId) return 'answering';
     return s.questionStartedAt ? 'asking' : 'intro';
   }
-  function changeScene(s) {
+  function changeScene(s, previous) {
     const view = studioView(s);
     const waiting = view === 'waiting';
-    document.body.dataset.view = view;
-    document.body.dataset.mode = s.answerFormat?.type || 'oral';
+    if (waiting && !inviteReady) {
+      inviteReady = true;
+      if (window.QuizInvite) window.QuizInvite.forAudience(s.code);
+      else el('site-address').textContent = '司会が案内したアドレス';
+    }
+    const mode = s.answerFormat?.type || 'oral';
+    if (document.body.dataset.view !== view) document.body.dataset.view = view;
+    if (document.body.dataset.mode !== mode) document.body.dataset.mode = mode;
+    // On a phone the roster and standings may run several screens below
+    // the board. Bring the question into view once, not on every update.
+    if (previous && (s.qNumber !== previous.qNumber || Boolean(s.results) !== Boolean(previous.results))) {
+      window.scrollTo(0, 0);
+    }
     question.classList.toggle('revealing', Boolean(s.revealing));
     el('welcome').hidden = !waiting;
     el('lobby').hidden = !waiting;
-    el('attendees').hidden = !waiting || QuizTeamStage.active(s);
+    const attendees = el('attendees');
+    const wasHidden = attendees.hidden;
+    attendees.hidden = !waiting || teams?.active(s) === true;
     el('buzz-order').hidden = waiting;
-    if (!el('attendees').hidden) {
+    if (!attendees.hidden && (wasHidden || previous?.players !== s.players)) {
       const players = s.players.filter(p => p.connected !== false);
       el('aud-count').textContent = players.length + '人';
       peopleList('attendee-list', players, '参加者を待っています。');
@@ -317,22 +342,33 @@
       const name = li.children[1];
       name.className = 'nick';
       portrait(name, people[i], '1.42em');
-      const team = QuizTeamStage.find(s, b.teamId);
-      if (team) name.prepend(QuizTeamStage.tag(team));
+      const team = teams?.find(s, b.teamId);
+      if (team) name.prepend(teams.tag(team));
       return li;
     }), 'まだ押した人はいません。');
   }
-  socket.on('state', s => {
+  const visibleFormat = s => s.questionActive && !s.results ? s.answerFormat : null;
+  const visibleSolution = s => s.questionSettled ? s.explanation : null;
+  onState(s => {
     if (!joined || s.code !== code) return;
     const previous = state;
-    show.update(s, previous);
+    show?.update(s, previous);
     state = s;
-    changeScene(s);
-    QuizTeamStage.sync(s, previous);
-    answerBoard.update(s.questionActive && !s.results ? s.answerFormat : null, s.qNumber, null, s.questionSettled ? s.explanation : null);
-    motion.setEnabled(s.itemsEnabled && s.hostConnected !== false && !s.results);
-    notice(s.hostConnected ? '' : s.race && !s.questionSettled
+    changeScene(s, previous);
+    teams?.sync(s, previous);
+    const format = visibleFormat(s);
+    const solution = visibleSolution(s);
+    if (!previous || s.qNumber !== previous.qNumber ||
+        format !== visibleFormat(previous) || solution !== visibleSolution(previous)) {
+      answerBoard?.update(format, s.qNumber, null, solution);
+    }
+    motion?.setEnabled(s.itemsEnabled && s.hostConnected !== false && !s.results);
+    if (!s.hostConnected) notice(s.race && !s.questionSettled
       ? '司会が再接続中です。一斉回答は続いています。' : '司会の再接続を待っています。');
+    else if (!answerBoard && ['choice', 'boolean', 'point'].includes(format?.type)) {
+      notice('画像や選択肢を表示できません。ページを再読み込みしてください。');
+    } else if (!teams && s.teams?.length) notice('チーム表示を読み込めませんでした。ページを再読み込みしてください。');
+    else notice('');
     el('q-index').textContent = s.questionActive && s.qNumber ? '第' + s.qNumber + '問' : s.qNumber ? '次の問題' : '問題';
     el('phase-label').textContent = phaseName(s);
     showResults(s.results);
@@ -343,16 +379,25 @@
     el('board-wait').textContent = !s.race && s.buzzes.length && !s.revealIndex && !s.revealing ? '問題文が出る前に早押しがありました。'
       : s.questionSettled ? 'この問題の受付は終了しました。'
       : s.questionActive ? '問題文を表示します。' : s.qNumber ? '次の出題を待っています。' : '最初の問題を待っています。';
-    if (s.race) {
-      drawings.delete(el('queue'));
-      QuizTeamStage.finishOrder(s, previous);
-    } else buzzOrder(s);
-    if (!QuizTeamStage.active(s)) {
-      el('scores').hidden = !s.showScoreToPlayers || !s.qNumber;
-      if (s.showScoreToPlayers && s.qNumber) peopleList('score-list', s.players, '参加者を待っています。');
-      else el('score-list').replaceChildren();
+    if (!teams) {
+      el('queue-title').textContent = s.race ? '正解順' : '早押し順';
+      el('queue-limit').textContent = s.race ? '' : s.teams?.length ? '各組1人・先着5組' : '先着5人';
     }
-    explanation(s.explanation);
+    if (s.race && teams) {
+      drawings.delete(el('queue'));
+      teams.finishOrder(s, previous);
+    } else buzzOrder(s);
+    if (!s.teams?.length) {
+      const scores = el('scores');
+      const wasHidden = scores.hidden;
+      scores.hidden = !s.showScoreToPlayers || !s.qNumber;
+      if (scores.hidden) {
+        if (!wasHidden) el('score-list').replaceChildren();
+      } else if (wasHidden || previous?.players !== s.players) {
+        peopleList('score-list', s.players, '参加者を待っています。');
+      }
+    }
+    if (!previous || previous.explanation !== s.explanation) explanation(s.explanation);
     renderJudgement(s.lastJudgement);
     countdown(s);
     const queue = el('queue');

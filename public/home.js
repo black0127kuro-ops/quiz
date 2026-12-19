@@ -4,7 +4,7 @@
   const nick = byId('nick');
   const join = byId('btn-join');
   const create = byId('btn-create');
-  let socket;
+  let cancelRequest;
   const params = new URLSearchParams(location.search);
   const errors = {
     room_not_found: 'その部屋は見つかりません。司会に番号を確認してください。',
@@ -28,16 +28,21 @@
   } catch {
     byId('join-notice').textContent = storageMessage;
   }
-  if (location.hash === '#host') byId('host-entry').open = true;
   const portrait = byId('entry-avatar');
   let edited = false;
   const maker = window.QuizAvatar && window.QuizAvatarArt && window.QuizAvatarMaker?.mount({
     trigger: portrait, nickname: () => nick.value, save: () => { edited = true; }
   });
   if (!maker) document.querySelector('.entry-identity').classList.add('no-avatar');
-  function openMaker() { if (location.hash === '#avatar') maker?.open(); }
-  window.addEventListener('hashchange', openMaker);
-  openMaker();
+  byId('host-entry').addEventListener('toggle', event => {
+    if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: 'nearest' });
+  });
+  function openSection() {
+    if (location.hash === '#avatar') maker?.open();
+    if (location.hash === '#host') byId('host-entry').open = true;
+  }
+  window.addEventListener('hashchange', openSection);
+  openSection();
   let expiryTimer;
   function refreshReturnLinks() {
     clearTimeout(expiryTimer);
@@ -104,27 +109,36 @@
   function request(event, payload) {
     return new Promise((resolve, reject) => {
       checkStorage();
-      if (!socket && typeof window.io === 'function') socket = window.io();
-      if (!socket) {
-        reject(new Error('接続を確認して、もう一度お試しください。'));
-        return;
-      }
+      if (typeof window.io !== 'function') throw new Error('接続を確認して、もう一度お試しください。');
+      // This socket is only for the entry form. Stop retries when the user
+      // navigates away, or when the room check is already finished.
+      const socket = window.io();
       let connectionTimer;
+      function finish(result, message) {
+        if (cancelRequest !== cancel) return;
+        cancelRequest = null;
+        clearTimeout(connectionTimer);
+        socket.off('connect', send);
+        socket.disconnect();
+        if (message) reject(new Error(message));
+        else resolve(result);
+      }
+      function cancel() { finish(null); }
       function send() {
         clearTimeout(connectionTimer);
         socket.timeout(7000).emit(event, payload, (timeout, result) => {
-          if (timeout || !result) reject(new Error('応答がありません。通信状況を確認してもう一度お試しください。'));
-          else resolve(result);
+          if (timeout || !result) finish(null, '応答がありません。通信状況を確認してもう一度お試しください。');
+          else finish(result);
         });
       }
+      cancelRequest = cancel;
       if (socket.connected) {
         send();
         return;
       }
       socket.once('connect', send);
       connectionTimer = setTimeout(() => {
-        socket.off('connect', send);
-        reject(new Error('接続できませんでした。通信状況を確認してもう一度お試しください。'));
+        finish(null, '接続できませんでした。通信状況を確認してもう一度お試しください。');
       }, 15000);
     });
   }
@@ -150,6 +164,7 @@
       const result = await request('checkRoom', {
         code: room, playerToken: sessionStorage.getItem('playerToken:' + room)
       });
+      if (!result) return;
       if (!result.ok) {
         setPending(null);
         fieldError(code, errors[result.error] || '部屋を確認できませんでした。');
@@ -172,6 +187,7 @@
     byId('create-notice').textContent = '';
     try {
       const result = await request('createRoom', {});
+      if (!result) return;
       if (!result.ok || !result.hostToken) throw new Error(errors[result.error] || '部屋を作成できませんでした。');
       sessionStorage.setItem('hostRoomCode', result.code);
       sessionStorage.setItem('hostToken:' + result.code, result.hostToken);
@@ -193,13 +209,12 @@
   });
   window.addEventListener('pagehide', () => {
     clearTimeout(expiryTimer);
-    socket?.disconnect();
-    socket = null;
+    cancelRequest?.();
   });
 
   // Measure from the first paint of the visual cue. No score leaves this device.
   const practice = byId('practice-buzz');
-  const pressPractice = bindBuzzerPress(practice);
+  const pressPractice = window.bindBuzzerPress?.(practice);
   const stage = practice.closest('.practice');
   const bestKey = 'quiz:reactionBestMs';
   let best = 0, timer, frame, started;
@@ -210,7 +225,7 @@
     if (Number.isInteger(saved) && saved > 0 && saved < 10000) best = saved;
   } catch { /* Session-only practice is available with storage disabled. */ }
   if (best) byId('practice-best').textContent = seconds(best);
-  practice.append(QuizBuzzerArt.create('default'));
+  if (window.QuizBuzzerArt) practice.append(window.QuizBuzzerArt.create('default'));
   const quiet = matchMedia('(prefers-reduced-motion: reduce)');
   const burst = stage.querySelector('.practice-burst');
   function celebrate() {
@@ -251,7 +266,7 @@
   }
   function press(event) {
     const phase = stage.dataset.phase;
-    pressPractice(event);
+    pressPractice?.(event);
     if (phase === 'waiting') {
       signal('early', 'フライング！　もう一度押して再挑戦');
     } else if (phase === 'go') {

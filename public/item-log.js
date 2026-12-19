@@ -1,5 +1,5 @@
 (() => {
-  const catalog = new Map(ITEM_CATALOG.map(item => [item.id, item.name]));
+  const catalog = new Map((window.ITEM_CATALOG || []).map(item => [item.id, item.name]));
   const groups = new WeakMap();
   function addGrant(list, msg) {
     const { itemId, playerId, nickname, question } = msg.grant;
@@ -34,7 +34,7 @@
   }
   function append(list, msg) {
     if (!msg?.text) return;
-    if (msg.grant && catalog.has(msg.grant.itemId)) addGrant(list, msg);
+    if (msg.grant && catalog.has(msg.grant.itemId) && window.QuizItemArt) addGrant(list, msg);
     else {
       const line = document.createElement('div');
       line.className = 'item-feed-msg ' + (msg.scope === 'private' ? 'item-feed-private' : 'item-feed-public');

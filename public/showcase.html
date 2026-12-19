@@ -12,7 +12,7 @@
   <script defer src="/lettering.js"></script>
   <script defer src="/show-art.js?v=studio3"></script>
   <script defer src="/music.js?v=1"></script>
-  <script defer src="/showcase.js?v=studio1"></script>
+  <script defer src="/showcase.js?v=classroom1"></script>
 </head>
 <body>
   <a class="skip-link" href="#scenes">シーンを選ぶ</a>
@@ -20,6 +20,13 @@
     <div class="site-header-inner">
       <a class="brand" href="/" aria-label="クイズハヤオシア トップ"><img class="brand-type" src="/hayaoshia.svg" width="692" height="152" alt="クイズハヤオシア"></a>
       <a class="help-link" href="/">← トップに戻る</a>
+      <script>
+        if (new URLSearchParams(location.search).get('from') === 'guide') {
+          const help = document.querySelector('.help-link');
+          help.href = '/guide#music';
+          help.textContent = '← 使い方に戻る';
+        }
+      </script>
     </div>
   </header>
   <main>

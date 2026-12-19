@@ -52,6 +52,9 @@
     const solutions = el('div', 'answer-map-solutions');
     map.append(image, pick, marks, cursor, solutions);
     const imageError = el('p', 'answer-map-error', '出題画像を読み込めませんでした。');
+    const retry = el('button', 'btn ghost answer-map-retry', '画像を再読み込み');
+    retry.type = 'button';
+    imageError.append(retry);
     const hint = el('p', 'answer-map-hint');
     hint.id = root.id + '-map-hint';
     const position = el('p', 'answer-position');
@@ -174,6 +177,14 @@
       imageError.hidden = type !== 'point';
       controls();
     });
+    // A brief outage can interrupt the image even when the socket recovers.
+    // Retry that image only, without losing the current turn or selected points.
+    function retryImage() {
+      if (type !== 'point' || imageError.hidden || !image.hasAttribute('src')) return;
+      imageError.hidden = true;
+      image.src = image.src;
+    }
+    retry.addEventListener('click', retryImage);
     pick.addEventListener('click', event => {
       if (!turn || busy || !imageReady) return;
       usingKeys = event.detail === 0;
@@ -275,10 +286,12 @@
         imageReady = false;
         imageError.hidden = true;
         const src = type === 'point' ? localImage(format.image) : '';
+        retry.hidden = !src;
         if (src) {
           image.alt = format.alt || '出題画像';
           if (image.src !== src) image.src = src;
-          else imageReady = image.complete && image.naturalWidth > 0;
+          else if (image.complete && image.naturalWidth) imageReady = true;
+          else if (image.complete) image.src = src;
         } else {
           image.removeAttribute('src');
           imageError.hidden = type !== 'point';
@@ -318,6 +331,7 @@
     }
     return {
       update,
+      retryImage,
       setStatus(message, locked) {
         busy = locked;
         status.textContent = message;

@@ -24,6 +24,7 @@
     }
     function play(cue, ms, data = {}, offset = 0, done) {
       clear();
+      if (!window.QuizArt?.draw) return;
       // The title has a vertical composition. Keep the original 16:9 stage
       // for the next question, even on a phone or a 4:3 projector.
       function fit() {
@@ -70,7 +71,7 @@
     let counting, teams = [];
     function teamData(id) {
       const team = teams.find(t => t.id === id);
-      return team && { name: team.name, color: window.QuizTeams.color(team) };
+      return team && { name: team.name, color: window.QuizTeams?.color(team) || '#344ed8' };
     }
     function stop() {
       counting = null;
@@ -102,7 +103,7 @@
     // Keep the question and timer visible during play. The card briefly takes
     // the queue's place and leaves the individual item animations intact.
     socket.on('itemAnimation', event => {
-      const item = window.ITEM_CATALOG.find(i => i.id === event.itemId);
+      const item = window.ITEM_CATALOG?.find(i => i.id === event.itemId);
       if (item && event.phase !== 'use' && !counting && card.cue !== 'item') {
         card.play('item', 1540, { item: item.name });
       }

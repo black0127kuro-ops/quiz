@@ -544,10 +544,6 @@ textarea.question {
   font-size: 15px;
   font-weight: 900;
 }
-.skin-pick--sos { background-image: url(/buzzer-skins/sos.png); }
-.skin-pick--kasai-button { background-image: url(/buzzer-skins/kasai-button.png); }
-.skin-pick--kasai-panel { background-image: url(/buzzer-skins/kasai-panel.png); }
-.skin-pick--skull { background-image: url(/buzzer-skins/skull.png); }
 
 .buzz {
   width: min(320px, 60vw);
@@ -584,25 +580,21 @@ textarea.question {
   width: min(200px, 42vw);
   height: min(400px, 78vw);
   border-radius: 14px;
-  background-image: url(/buzzer-skins/sos.png);
 }
 .buzz.buzz--kasai-button {
   width: min(300px, 58vw);
   height: min(300px, 58vw);
   border-radius: 50%;
-  background-image: url(/buzzer-skins/kasai-button.png);
 }
 .buzz.buzz--kasai-panel {
   width: min(200px, 40vw);
   height: min(420px, 80vw);
   border-radius: 12px;
-  background-image: url(/buzzer-skins/kasai-panel.png);
 }
 .buzz.buzz--skull {
   width: min(300px, 58vw);
   height: min(300px, 58vw);
   border-radius: 12px;
-  background-image: url(/buzzer-skins/skull.png);
 }
 .buzz:active, .buzz.pressed {
   transform: translateY(6px) scale(0.98);

@@ -143,11 +143,11 @@
 
   // 押ボタンデザイン切替（localStorage に永続化）
   const BUZZ_SKINS = [
-    { id: 'default', label: '標準', short: '押' },
-    { id: 'sos', label: 'SOS', src: '/buzzer-skins/sos.png' },
-    { id: 'kasai-button', label: '火災ボタン', src: '/buzzer-skins/kasai-button.png' },
-    { id: 'kasai-panel', label: '火災報知', src: '/buzzer-skins/kasai-panel.png' },
-    { id: 'skull', label: 'ドクロ', src: '/buzzer-skins/skull.png' }
+    { id: 'default', label: '標準' },
+    { id: 'sos', label: 'SOS' },
+    { id: 'kasai-button', label: 'ファイア' },
+    { id: 'kasai-panel', label: '警告灯' },
+    { id: 'skull', label: 'ドクロ' }
   ];
   const SKIN_KEY = 'quiz-buzzer-skin';
   const skinBar = document.getElementById('buzz-skin-bar');
@@ -156,13 +156,8 @@
   function applyBuzzSkin(skinId) {
     const skin = BUZZ_SKINS.find(s => s.id === skinId) || BUZZ_SKINS[0];
     buzzBtnEarly.className = 'buzz buzz--' + skin.id;
-    if (skin.id === 'default') {
-      buzzBtnEarly.textContent = '押';
-      buzzBtnEarly.setAttribute('aria-label', '早押し');
-    } else {
-      buzzBtnEarly.textContent = '';
-      buzzBtnEarly.setAttribute('aria-label', '早押し（' + skin.label + '）');
-    }
+    buzzBtnEarly.replaceChildren(QuizBuzzerArt.create(skin.id));
+    buzzBtnEarly.setAttribute('aria-label', skin.id === 'default' ? '早押し' : '早押し（' + skin.label + '）');
     savePreference(SKIN_KEY, skin.id);
     skinBar.querySelectorAll('.skin-pick').forEach(btn => {
       const selected = btn.dataset.skin === skin.id;
@@ -178,7 +173,7 @@
     btn.setAttribute('data-skin', skin.id);
     btn.title = skin.label;
     btn.setAttribute('aria-label', skin.label);
-    btn.textContent = skin.label;
+    btn.append(QuizBuzzerArt.create(skin.id), skin.label);
     btn.addEventListener('click', () => applyBuzzSkin(skin.id));
     skinBar.appendChild(btn);
   });

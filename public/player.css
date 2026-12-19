@@ -142,3 +142,9 @@
   .seat-page *, .seat-page *::before, .seat-page *::after { animation-duration:.01ms !important; transition-duration:.01ms !important; }
   .seat-title-cue { display:none !important; }
 }
+
+.seat-hardware .buzz[class] { width:clamp(145px,16vw,190px); height:auto; aspect-ratio:320/250; padding:0; border:none; background:none; box-shadow:none; border-radius:50%; }
+.quiz-buzzer-art {display:block;width:100%;height:auto;pointer-events:none;}
+.seat-fold .skin-pick { display:grid; place-items:center; width:62px; height:auto; font:700 11px var(--font); color:var(--text); background:var(--panel); padding:4px; }
+.seat-fold .skin-pick.active {border-color:var(--accent);}
+.seat-hardware .buzz:disabled .quiz-buzzer-art {filter:grayscale(.6); opacity:.75;}

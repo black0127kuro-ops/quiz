@@ -1,0 +1,69 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>サンプル問題用の港の原画</title>
+<canvas width="872" height="302"></canvas>
+<script>
+const canvas = document.querySelector('canvas');
+const p = canvas.getContext('2d');
+const white='#fffdf3', red='#f95342', ink='#132f5a', yellow='#ffd645';
+function draw(color,d,line=0) {
+  const path=new Path2D(d);
+  if(color){ p.fillStyle=color; p.fill(path); }
+  if(line){ p.strokeStyle=ink; p.lineWidth=line; p.stroke(path); }
+}
+function dot(x,y,r,c){p.fillStyle=c;p.beginPath();p.arc(x,y,r,0,Math.PI*2);p.fill()}
+function cloud(x,y,s) {
+  p.save();p.translate(x,y);p.scale(s,s);
+  draw(white,'M-42 10Q-42 -7 -28 -7C-22 -30 9 -30 14 -11Q38 -16 42 10Z');
+  p.restore();
+}
+function panel(right) {
+  p.save();
+  p.translate(right?444:0,0);
+  p.beginPath();p.rect(0,0,428,302);p.clip();
+  const sky=p.createLinearGradient(0,0,0,200);
+  sky.addColorStop(0,'#5db8ef');sky.addColorStop(1,'#d1f6ff');
+  p.fillStyle=sky;p.fillRect(0,0,428,302);
+  if(right) cloud(68,81,.88);
+  else {dot(68,75,29,'#ffe992');dot(68,75,24,yellow)}
+  cloud(357,59,1.2);cloud(11,131,.9);
+  draw(null,'M103 30q9 -4 16 6 5-10 15-9M253 75q10 -6 15 4 7 -10 16 -6M288 49q6 -3 11 4 3-8 11-7',3);
+  draw('#66b6c9','M0 158Q39 130 97 183Q132 146 226 175Q270 108 330 146Q389 111 428 104V220H0Z');
+  draw('#1c998b','M0 174Q80 145 162 194Q225 145 310 185Q362 119 428 155V209H0Z');
+  draw('#137271','M247 202Q351 167 428 176V211Z');
+  draw(white,'M310 182 317 118H338L345 182Z',3);
+  draw(red,'M313 157 315 139H340L342 157Z');
+  draw(yellow,'M317 117V103H338V117Z',3);
+  draw(red,'M309 104 327 89 346 104Z',3);
+  draw(ink,'M324 181v-12h8v12zm-14-65h35v6h-35z');
+  for (let x=5;x<108;x+=28){
+    p.fillStyle=white;p.fillRect(x,183,22,20);
+    draw(red,'M'+(x-3)+' 183l14 -12 14 12z');
+    p.fillStyle=ink;p.fillRect(x+8,189,6,9);
+  }
+  p.fillStyle='#0576ae';p.fillRect(0,200,428,102);
+  draw('#0597bc','M0 227q82-18 183 6t245-10v82H0Z');
+  draw('#17b8c9','M0 264q143-17 220 5t208-6v40H0Z');
+  p.fillStyle='#a3f5f4';
+  for(let i=0;i<37;i++)p.fillRect((i*109)%420,206+i*31%87,7+i*11%32,2);
+  draw(ink,'M86 224Q174 211 283 227L242 236 91 235Z');
+  draw(ink,'M200 62h5v144h-5Z');
+  draw(red,'M201 63 164 72 201 84Z',3);
+  draw(white,'M196 88 113 191H196Z',3.5);
+  if(!right)draw(red,'M144 155H194V170H132Z');
+  draw(yellow,'M212 96 271 191H212Z',3.5);
+  draw(white,'M100 204 278 202 254 227H118Z',4);
+  draw(red,'M111 216H262L253 225H119Z');
+  draw(ink,'M160 196H246V204H160Z');
+  for(const x of [136,155,174])dot(x,211,3,ink);
+  const buoy=right?yellow:red;
+  draw(ink,'M312 255Q335 247 367 255L345 262Z');
+  dot(339,239,19,ink);dot(339,239,16,buoy);
+  draw(white,'M323 236H355V243H323Z');
+  draw(null,'M327 222Q339 205 351 222',3);
+  draw(white,'M289 255q35 -2 48 3l39-1-26 5Z');
+  p.restore();
+}
+p.lineCap='round';p.lineJoin='round';p.fillStyle=white;p.fillRect(0,0,872,302);
+panel(false);panel(true);
+</script>

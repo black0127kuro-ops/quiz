@@ -392,7 +392,7 @@
       const height = p.canvas.height / scale;
       p.setTransform(scale, 0, 0, scale, 0, 0);
       const tall = cap((height - 720) / 1170);
-      const titleY = height / 2 + 69 + 125 * tall;
+      const titleY = height / 2 + 122 + 150 * tall;
       const bannerY = titleY - 159 - 84 * tall;
       const size = .71 + .99 * tall;
       const keyY = bannerY - size * 153;
@@ -412,10 +412,6 @@
         const pulse = 30 * sin(Math.PI * cap((t - at) / .32));
         star(640 + side * 513, titleY - side * 122, back((t - at) / .24) * 22 + pulse, white, .16);
       }
-      block(640, titleY + 200 + 72 * tall, back((t - .87) / .31) * (1 + .49 * tall), 0, () => {
-        label('ひらめきは、指先に。', 9, 0, 41, white, navy, 6);
-        for (const side of [-1, 1]) star(239 * side, -2, 14, lemon);
-      });
     }
 
     function question(t, { number }) {

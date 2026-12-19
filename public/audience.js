@@ -7,7 +7,12 @@
   const answerBoard = window.QuizAnswerBoard.mount(el('answer-board'));
   const question = el('question');
   const normalizeCode = value => value.normalize('NFKC').trim();
-  let code = normalizeCode(new URLSearchParams(location.search).get('code') || '');
+  const params = new URLSearchParams(location.search);
+  if (params.get('from') === 'guide') {
+    el('watch-back').href = '/guide#audience';
+    el('back-destination').textContent = '使い方に';
+  }
+  let code = normalizeCode(params.get('code') || '');
   let state = null;
   let timer = null;
   let shownCharacters = 0;
@@ -101,7 +106,7 @@
     if (reason !== 'io client disconnect') notice('通信が途切れました。再接続しています。');
   });
   socket.on('connect_error', () => notice('接続を待っています。自動で再接続します。'));
-  socket.on('roomClosed', () => showEntry('この部屋の投影は終了しました。'));
+  socket.on('roomClosed', () => showEntry('この部屋の観覧は終了しました。'));
   socket.on('reaction', ({ emoji, nickname }) => {
     if (joined) window.QuizReactions.play(emoji, nickname);
   });

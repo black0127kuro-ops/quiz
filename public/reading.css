@@ -13,6 +13,18 @@
 .reading-content section:first-child { padding-top: 0; }
 .reading-content h2, .terms-section h2 { margin: 0 0 16px; font: 700 clamp(23px,3vw,30px)/1.5 var(--font-title); }
 .reading-content h3 { font-size: 17px; margin: 25px 0 4px; }
+.viewing-guide { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); align-items: center; gap: 24px; margin: 22px 0; }
+.viewing-guide h3, .viewing-guide figure { margin: 0; }
+.viewing-guide .btn { margin-top: 6px; gap: 16px; }
+.viewing-guide img { display: block; width: 100%; height: auto; border-radius: 10px; }
+.viewing-guide figcaption { margin-top: 8px; font-size: 13px; color: var(--muted); }
+.projection-steps { margin: 10px 0; padding-left: 1.6em; font-size: 15px; line-height: 1.85; }
+.projection-steps li { padding-left: .2em; margin-bottom: .45em; }
+.projection-steps li::marker { font-weight: 800; color: var(--link); }
+@media (max-width: 990px) {
+  .viewing-guide { grid-template-columns: minmax(0,1fr); gap: 16px; margin-block: 16px; }
+  .viewing-guide figure { grid-row: 1; }
+}
 .animation-demo { max-width: 720px; margin: 22px 0 30px; padding: clamp(16px,3vw,26px); background: var(--panel); border: 1px solid var(--border); border-radius: 16px; scroll-margin-top: 16px; }
 .reading-content .animation-demo h3 { margin: 0 0 15px; font: 700 21px/1.4 var(--font-title); }
 .animation-demo label { display: inline-block; margin-right: 10px; font-size: 14px; }

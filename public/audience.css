@@ -25,7 +25,10 @@ html:has(.audience-page) { background: #0c132c; }
 .audience-page .site-header-inner { padding: 0; min-height: var(--head); }
 .audience-page .brand { font-size: clamp(19px,1.65vw,40px); }
 .seat-nav, .room-stamp, #fullscreen { display: flex; align-items: center; gap: .8em; }
-.seat-nav { gap: clamp(20px,3vw,58px); }
+.seat-nav { gap: clamp(12px,1.6vw,32px); }
+#watch-back { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: white; font-weight: 700; font-size: clamp(14px,1vw,22px); text-decoration: none; white-space: nowrap; }
+#watch-back svg { stroke: currentColor; fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2; }
+#watch-back:hover { text-decoration: underline; }
 .room-stamp { font-size: clamp(15px,1.18vw,26px); font-weight: 700; color: var(--soft); }
 .room-stamp b { color: white; font: 800 clamp(25px,2.3vw,46px)/1 var(--font-number); letter-spacing: .08em; }
 #fullscreen {
@@ -84,6 +87,8 @@ html:has(.audience-page) { background: #0c132c; }
 .welcome-copy { width: min(390px,46%); }
 .welcome-copy h1 { font-size: clamp(28px,3vw,60px); font-weight: 900; letter-spacing: -.035em; }
 .welcome-copy .connection-note { margin-top: 10px; color: #fff4c9; }
+.welcome-copy .watch-intro { margin-top: 8px; line-height: 1.8; }
+.watch-help { display: inline-block; color: white; font-size: 15px; padding-top: 14px; }
 .aud-entry { margin-top: 24px; }
 .aud-entry label { display: block; margin-bottom: 8px; color: #fff; font-size: 18px; font-weight: 700; }
 .aud-entry small { margin-left: .45em; font-size: 14px; color: #e2ebff; }
@@ -99,7 +104,7 @@ html:has(.audience-page) { background: #0c132c; }
 .aud-entry .btn { margin-top: 15px; padding: 12px 22px; background: var(--gold); font-size: 19px; font-weight: 800; justify-content: space-between; }
 .aud-entry .btn span { font: 700 27px/1 var(--font-number); }
 [data-view="entry"] .seat-frame { display: grid; align-items: center; min-height: calc(100dvh - var(--head) - 1px); max-width: 1240px; }
-[data-view="entry"] .room-stamp, [data-view="waiting"] :is(.room-stamp,.welcome-copy h1,.question-column) { display: none; }
+[data-view="entry"] .room-stamp, [data-view="waiting"] :is(.room-stamp,.welcome-copy h1,.watch-intro,.question-column) { display: none; }
 [data-view="waiting"] .seat-frame, .aud-grid, .aud-results {
   display: grid;
   grid-template-columns: minmax(0,2.3fr) minmax(240px,1fr);
@@ -269,6 +274,7 @@ html:has(.audience-page) { background: #0c132c; }
   .welcome-visual, [data-view="waiting"] .welcome-visual { width: min(72%, 29dvh); }
   .welcome-copy { width: min(100%,400px); }
   .welcome-copy h1 { font-size: 26px; }
+  .welcome-copy .watch-intro { font-size: 15px; line-height: 1.65; }
   .aud-entry { margin-top: 16px; }
   [data-view="waiting"] .welcome { min-height: 0; padding-block: 24px; }
   [data-view="waiting"] .seat-frame, .aud-grid, .aud-results { grid-template-columns: minmax(0,1fr); min-height: auto; }
@@ -288,4 +294,13 @@ html:has(.audience-page) { background: #0c132c; }
   #podium,#attendee-list,#score-list,#queue { max-height: none; }
   #podium li { font-size: 18px; }
   #podium li[data-rank="1"] { font-size: 21px; }
+}
+@media (max-width: 500px) {
+  .seat-nav { gap: 9px; }
+  #watch-back { gap: 3px; }
+  .room-stamp span, .audience-page:not([data-view="entry"],[data-view="waiting"]) #back-destination {
+    position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden;
+  }
+  [data-view="entry"] .welcome-visual { width: min(60%, 23dvh); }
+  [data-view="entry"] .welcome { padding: 18px; }
 }

@@ -6,7 +6,7 @@
   <title>使い方｜クイズハヤオシア</title>
   <link rel="icon" href="/signal.svg?v=2" type="image/svg+xml">
   <link rel="stylesheet" href="/theme.css?v=hayaoshia">
-  <link rel="stylesheet" href="/reading.css?v=hayaoshia">
+  <link rel="stylesheet" href="/reading.css?v=hayaoshia2">
   <link rel="stylesheet" href="/item-motion.css">
   <link rel="stylesheet" href="/answer-board.css">
   <script defer src="/items-catalog.js"></script>
@@ -25,11 +25,11 @@
   <main id="main" class="reading-wrap">
     <header class="reading-title">
       <h1>クイズハヤオシアの使い方</h1>
-      <p><a href="/#host">部屋をつくる</a>　<a href="/">参加する</a>　<a href="/audience">観覧・会場投影</a></p>
+      <p><a href="/#host">部屋をつくる</a>　<a href="/">参加する</a>　<a href="#audience">観覧・会場投影とは？</a></p>
     </header>
     <div class="reading-grid">
       <nav class="contents-nav" aria-label="目次">
-        <h2>目次</h2><a href="#player">クイズに参加する</a><a href="#host">クイズを開催する</a><a href="#answer-formats">回答形式</a><a href="#spot-practice">間違い探しを試す</a><a href="#flow">出題と判定</a><a href="#items">お助けアイテム</a><a href="#faq">困ったとき</a>
+        <h2>目次</h2><a href="#player">クイズに参加する</a><a href="#host">クイズを開催する</a><a href="#audience">観覧・会場投影</a><a href="#answer-formats">回答形式</a><a href="#spot-practice">間違い探しを試す</a><a href="#flow">出題と判定</a><a href="#items">お助けアイテム</a><a href="#faq">困ったとき</a>
       </nav>
       <div class="reading-content">
         <section id="player"><h2>クイズに参加する</h2>
@@ -63,8 +63,29 @@
             <figure><img src="/walkthrough/set.webp" alt="5つの形式が入った問題リストと左の取っ手、右端の操作メニュー" loading="lazy"></figure>
           </div>
           <details><summary>問題を保存して次回も使う</summary><p>「セットを保存」でこのブラウザに保存されます。別の端末に移すときは「セットを開く」で目的のセットの「…」を押し、「書き出す」を選びます。</p></details>
-          <details><summary>別の端末で観覧する</summary><p><a href="/audience">観覧・会場投影</a>を開き、司会から聞いた部屋番号を入力します。観覧者は定員に含まれません。</p></details>
-          <details><summary>会場でオープニングと効果音を流す</summary><p>「会場に投影する」を開き、司会席で問題を用意したら、第1問の前に「オープニングを流す」を押します。出題や判定の演出は進行に合わせて投影されます。<a href="/showcase.html">9つの演出を音付きで試す</a></p><p>音は司会の端末から流れます。「文字の速さ・効果音」から「効果音を設定」を開き、内蔵音や自分の音声ファイルを選んで試聴できます。</p></details>
+          <p><a href="#audience">テレビやプロジェクターに問題を映す方法</a></p>
+        </section>
+        <section id="audience"><h2>観覧・会場投影とは？</h2>
+          <p>みんなで問題や早押し順、結果を見るための<strong>観覧専用の画面</strong>です。この画面をテレビやプロジェクターで会場の全員に見せることを「会場投影」と呼んでいます。</p>
+          <div class="viewing-guide">
+            <div>
+              <h3>スマホや別のパソコンで見る</h3>
+              <p>観覧画面で司会から聞いた<strong>4桁の部屋番号</strong>を入力します。ニックネームは不要で、観覧者は参加人数に含まれません。回答する人は<a href="/">トップから参加</a>してください。</p>
+              <a href="/audience?from=guide" class="btn">観覧画面を開く<span aria-hidden="true">→</span></a>
+            </div>
+            <figure>
+              <img src="/walkthrough/show.webp" width="1708" height="886" loading="lazy" alt="出題中の観覧画面。左に問題と選択肢、右に早押し順と得点が並ぶ例">
+              <figcaption>出題中の表示例。得点は司会の設定で非表示にできます。</figcaption>
+            </figure>
+          </div>
+          <h3>司会のパソコンから大画面に映す</h3>
+          <ol class="projection-steps">
+            <li>テレビやプロジェクターをHDMIなどでつなぎ、パソコンの画面設定で「拡張」を選びます。</li>
+            <li>司会席の「会場に投影する」を押すと、同じ部屋の観覧画面が別タブで開きます。</li>
+            <li>そのタブを別のウィンドウにして大画面に移し、「全画面表示」を押します。答えや操作ボタンがある司会席は手元に残します。</li>
+          </ol>
+          <p>効果音は<strong>司会の端末</strong>から流れます。観覧画面を閉じたり「戻る」を押したりしても、クイズは続きます。</p>
+          <details><summary>オープニングと効果音を試す</summary><p>司会席で問題を用意し、第1問の前に「オープニングを流す」を押します。「文字の速さ・効果音」の「効果音を設定」では、内蔵音や自分の音声ファイルを選んで試聴できます。<a href="/showcase.html?from=guide">9つの演出を音付きで試す</a></p></details>
         </section>
         <section id="answer-formats"><h2>回答形式</h2>
           <p>1つのセットに複数の形式を混ぜられます。</p>

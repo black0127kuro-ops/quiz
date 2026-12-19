@@ -13,8 +13,8 @@
   <a class="host-skip" href="#main">進行席へ移動</a>
   <header class="topbar">
     <div class="host-shell header-inner">
-      <span class="brand">
-        <span class="brand-mark" aria-hidden="true"></span>早押しクイズ</span>
+      <a class="brand" href="/" target="_blank" rel="noopener" aria-label="早押しクイズの入口を新しいタブで開く">
+        <span class="brand-mark" aria-hidden="true"></span>早押しクイズ</a>
       <nav aria-label="司会用リンク">
         <a id="audience-link" target="_blank" rel="noopener" hidden>会場に投影する</a>
         <a href="/guide.html" target="_blank" rel="noopener" aria-label="使い方（新しいタブ）">使い方</a>
@@ -67,7 +67,7 @@
           <p id="host-verdict" class="host-verdict" role="status" hidden></p>
           <div id="explanation-banner" class="explanation-banner">
             <button class="close-btn" type="button" id="exp-close" aria-label="正解と解説を全員の画面で閉じる">×</button>
-            <h4>正解 / 解説</h4>
+            <h4>正解と解説</h4>
             <p class="answer-text" id="exp-answer"></p>
             <p class="explanation-text" id="exp-text"></p>
           </div>
@@ -294,6 +294,7 @@
       </div>
 
       <div class="tab-pane" data-pane="list">
+        <p id="set-load-feedback" class="muted-note" role="status"></p>
         <button id="btn-refresh-sets" class="btn small ghost" type="button">更新</button>
         <div id="set-list" class="set-list" style="margin-top:10px;"></div>
         <p class="muted-note" style="margin-top:10px;">

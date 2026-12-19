@@ -44,9 +44,9 @@
 
     function caption(event) {
       let action;
-      if (event.phase === 'use') action = event.itemId === 'shield' ? 'シールドを装備' : '次の問題にセット';
-      else if (event.phase === 'block') action = '妨害を防御';
-      else action = '効果発動';
+      if (event.phase === 'use') action = event.itemId === 'shield' ? '装備しました' : '次の問題に予約しました';
+      else if (event.phase === 'block') action = '妨害を防ぎました';
+      else action = '発動';
       const who = event.actorName ? event.actorName + 'さん' : '';
       return [who, action, event.count > 1 ? '×' + event.count : ''].filter(Boolean).join(' · ');
     }

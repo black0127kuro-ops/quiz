@@ -495,6 +495,12 @@
     return names[key] || '';
   }
 
+  // A preview can be stopped independently of a live countdown or effect.
+  function createPreview(key) {
+    const source = localCache.get(key);
+    return source ? new Audio(source.url) : null;
+  }
+
   // 任意ファイルを試聴（保存はしない）
   function previewFile(file) {
     if (!file) return;
@@ -606,7 +612,7 @@
     play, unlock,
     setMode, getMode,
     setLocalFile, clearLocalFile, getLocalName,
-    previewFile, previewSynth,
+    previewFile, previewSynth, createPreview,
     startCountdown, stopCountdown, playCountdownEnd,
     startResultsBuildup, stopResultsBuildup, playResultsReveal, playResultsApplause,
     // 後方互換

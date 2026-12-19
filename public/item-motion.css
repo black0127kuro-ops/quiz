@@ -1,3 +1,22 @@
+.item-icon { width: 48px; height: auto; flex: none; }
+.seat-tools .items-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 255px), 1fr)); gap: 10px; }
+.seat-tools .item-btn { padding: 9px 12px; border-width: 1px; border-radius: 4px; gap: 7px; }
+.seat-tools .item-btn:disabled { opacity: 1; background: var(--bg-2); }
+.seat-tools .item-btn .item-desc { line-height: 1.55; }
+.seat-tools .item-btn .uses { font-size: 13px; }
+.host-options .items-config { gap: 0; }
+.host-options .items-config label {
+  margin: 0;
+  padding: 8px 5px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  border-radius: 0;
+}
+.host-options .items-config label.locked { opacity: 1; }
+.host-options .items-config label input[type=checkbox] { margin-top: 4px; width: 17px; height: 17px; }
+.host-options .item-config-name { display: flex; align-items: center; gap: 3px; font-size: 15px; }
+.host-options .item-config-desc, .host-options .grant-item-desc { font-size: 13px; line-height: 1.55; }
 .item-motion {
   --motion-art-width: 120px;
   --motion-ink: var(--accent, #a73326);

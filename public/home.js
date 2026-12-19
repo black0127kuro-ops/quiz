@@ -4,7 +4,7 @@
   const nick = byId('nick');
   const join = byId('btn-join');
   const create = byId('btn-create');
-  const socket = typeof window.io === 'function' ? window.io() : null;
+  let socket;
   const params = new URLSearchParams(location.search);
   const errors = {
     room_not_found: 'その部屋は見つかりません。司会に番号を確認してください。',
@@ -16,11 +16,28 @@
   function normalizeCode(value) {
     return value.normalize('NFKC').replace(/\s/g, '');
   }
-  code.value = normalizeCode(params.get('code') || sessionStorage.getItem('playerRoom') || '');
-  nick.value = sessionStorage.getItem('playerNick') || '';
-  byId('join-notice').textContent = sessionStorage.getItem('joinError') || '';
-  sessionStorage.removeItem('joinError');
+  const storageMessage = 'このブラウザでは入室情報を保存できません。サイトデータの保存を許可してから、もう一度お試しください。';
+  code.value = normalizeCode(params.get('code') || '');
+  try {
+    if (!code.value) code.value = sessionStorage.getItem('playerRoom') || '';
+    nick.value = sessionStorage.getItem('playerNick') || '';
+    if (!params.has('code') || code.value === sessionStorage.getItem('playerRoom')) {
+      byId('join-notice').textContent = sessionStorage.getItem('joinError') || '';
+    }
+    sessionStorage.removeItem('joinError');
+  } catch {
+    byId('join-notice').textContent = storageMessage;
+  }
   if (location.hash === '#host') byId('host-entry').open = true;
+
+  function checkStorage() {
+    try {
+      sessionStorage.setItem('quiz:storageCheck', '1');
+      sessionStorage.removeItem('quiz:storageCheck');
+    } catch {
+      throw new Error(storageMessage);
+    }
+  }
 
   function fieldError(input, message) {
     byId(input.id + '-error').textContent = message;
@@ -34,7 +51,9 @@
   function formatCode() {
     const clean = normalizeCode(code.value);
     if (code.value !== clean) code.value = clean;
+    byId('watch-entry').href = /^\d{4}$/.test(clean) ? '/audience?code=' + clean : '/audience';
   }
+  formatCode();
   code.addEventListener('compositionend', formatCode);
   code.addEventListener('input', event => {
     if (!event.isComposing) formatCode();
@@ -43,6 +62,8 @@
   nick.addEventListener('input', () => fieldError(nick, ''));
   function request(event, payload) {
     return new Promise((resolve, reject) => {
+      checkStorage();
+      if (!socket && typeof window.io === 'function') socket = window.io();
       if (!socket) {
         reject(new Error('接続を確認して、もう一度お試しください。'));
         return;
@@ -67,6 +88,13 @@
     });
   }
 
+  function setPending(action) {
+    join.disabled = create.disabled = Boolean(action);
+    code.readOnly = nick.readOnly = action === 'join';
+    join.firstElementChild.textContent = action === 'join' ? '部屋を確認中…' : '参加する';
+    create.textContent = action === 'host' ? '準備中…' : '部屋をつくる';
+  }
+
   byId('join-form').addEventListener('submit', async event => {
     event.preventDefault();
     if (join.disabled) return;
@@ -76,13 +104,13 @@
     byId('join-notice').textContent = '';
     if (!/^\d{4}$/.test(room)) return fieldError(code, '部屋番号を数字4桁で入力してください。');
     if (!nickname) return fieldError(nick, 'クイズで使う名前を入力してください。');
-    join.disabled = true;
-    join.firstElementChild.textContent = '部屋を確認中…';
+    setPending('join');
     try {
       const result = await request('checkRoom', {
         code: room, playerToken: sessionStorage.getItem('playerToken:' + room)
       });
       if (!result.ok) {
+        setPending(null);
         fieldError(code, errors[result.error] || '部屋を確認できませんでした。');
         return;
       }
@@ -90,18 +118,15 @@
       sessionStorage.setItem('playerNick', nickname);
       location.assign('/player?code=' + encodeURIComponent(room));
     } catch (error) {
-      byId('join-notice').textContent = error.message;
-    } finally {
-      join.disabled = false;
-      join.firstElementChild.textContent = '参加する';
+      byId('join-notice').textContent = error instanceof DOMException ? storageMessage : error.message;
+      setPending(null);
     }
   });
 
   byId('host-form').addEventListener('submit', async event => {
     event.preventDefault();
     if (create.disabled || !byId('agree-terms').checked) return;
-    create.disabled = true;
-    create.textContent = '準備中…';
+    setPending('host');
     byId('create-notice').textContent = '';
     try {
       const result = await request('createRoom', {});
@@ -110,22 +135,31 @@
       sessionStorage.setItem('hostToken:' + result.code, result.hostToken);
       location.assign('/host?code=' + encodeURIComponent(result.code));
     } catch (error) {
-      byId('create-notice').textContent = error.message;
-      create.disabled = false;
-      create.textContent = '部屋をつくる';
+      byId('create-notice').textContent = error instanceof DOMException ? storageMessage : error.message;
+      setPending(null);
     }
   });
   // A cached page can be restored after the host navigates back.
-  window.addEventListener('pageshow', () => {
-    create.disabled = false;
-    create.textContent = '部屋をつくる';
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) setPending(null);
+    formatCode();
   });
 
   let release;
-  byId('practice-buzz').addEventListener('click', () => {
+  const practice = byId('practice-buzz');
+  document.addEventListener('keydown', event => {
+    if (event.code !== 'Space' || event.defaultPrevented || event.isComposing ||
+        event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
+        event.target.closest('a,button,summary,input,textarea,select,[contenteditable]')) return;
+    const position = practice.getBoundingClientRect();
+    if (position.bottom < 0 || position.top >= innerHeight) return;
+    event.preventDefault();
+    if (!event.repeat) practice.click();
+  });
+  practice.addEventListener('click', () => {
     const deck = document.querySelector('.practice');
     deck.classList.add('is-pressed');
-    byId('practice-feedback').textContent = '押せました。本番では声に出して答えます。';
+    byId('practice-feedback').textContent = '早押し成功！　本番は自分の番で回答します。';
     clearTimeout(release);
     release = setTimeout(() => deck.classList.remove('is-pressed'), 240);
   });

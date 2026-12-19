@@ -73,7 +73,7 @@
       audience.hidden = false;
       if (typeof res.currentIndex === 'number') hostCurrentIndex = res.currentIndex;
       if (Array.isArray(res.questions)) applyQuestionsFromServer(res.questions, { force: true });
-      currentAnswer = res.activeQuestion || (hostCurrentIndex >= 0 ? { ...questions[hostCurrentIndex] } : null);
+      currentAnswer = res.activeQuestion || null;
       updateControls();
     });
   });
@@ -313,7 +313,7 @@
       unlockSound();
       readEditorFieldsIntoModel();
       if (!canStart() || questionError(questions[i])) return;
-      pushQuestions(ok => { if (ok) hostStartQuestionAt(i); });
+      requestQuestion(i);
     }
   });
 
@@ -504,12 +504,22 @@
     }
     return { type: 'oral' };
   }
+  // Keep the other formats on this draft while the editor is open. Only the
+  // selected format goes into the room or the saved set.
+  const formatDrafts = new WeakMap();
   editType.addEventListener('change', () => {
     const q = questions[selectedIdx];
     if (!q) return;
     const type = editType.value;
-    q.format = type === 'choice' ? { type, options: ['', ''], correctIndex: null }
-      : type === 'point' ? { type, image: '', alt: '', ...blankTarget(), targets: [blankTarget()], rule: 'any', seconds: 30 } : { type };
+    imageSelection++;
+    const drafts = formatDrafts.get(q) || new Map();
+    if (q.format) drafts.set(q.format.type, q.format);
+    formatDrafts.set(q, drafts);
+    q.format = drafts.get(type) || { type };
+    if (type === 'point' && !drafts.has(type)) {
+      q.format = { type, image: '', alt: '', ...blankTarget(), targets: [blankTarget()], rule: 'any', seconds: 30 };
+    }
+    selectedTarget = 0;
     formatErrors.delete(q);
     showFormatEditor(q);
     syncEditorToModel();
@@ -842,6 +852,7 @@
   document.getElementById('btn-refresh-sets').addEventListener('click', refreshSets);
   function refreshSets() {
     if (!window.QuizSetsStore) return;
+    document.getElementById('set-load-feedback').textContent = '';
     const sets = QuizSetsStore.list();
     const list = document.getElementById('set-list');
     list.innerHTML = '';
@@ -863,20 +874,26 @@
         <button class="btn small danger" data-act="del" data-id="${s.id}">削除</button>`;
       list.appendChild(it);
     });
-    list.onclick = (e) => {
+    list.onclick = async (e) => {
       const t = e.target.closest('button[data-act]');
       if (!t) return;
       const id = t.getAttribute('data-id');
       const act = t.getAttribute('data-act');
       if (act === 'load') {
         const set = QuizSetsStore.get(id);
-        if (!set || !approveReplacement(set.name, set.questions.length)) return;
+        if (!set) return;
+        try {
+          await verifyQuestionImages(set.questions);
+        } catch (error) {
+          document.getElementById('set-load-feedback').textContent = error.message;
+          return;
+        }
+        if (!document.getElementById('modal-sets').open || !approveReplacement(set.name, set.questions.length)) return;
         questions = set.questions.map(q => ({ ...q }));
         selectedIdx = questions.length ? 0 : -1;
         loadEditor();
         pushQuestions();
         renderQList();
-        loadEditor();
         closeModal('modal-sets');
       } else if (act === 'export') {
         const data = QuizSetsStore.exportJson(id);
@@ -899,6 +916,22 @@
   function approveReplacement(name, count) {
     return !questions.length || confirm('現在の' + questions.length + '問を「' + name + '」の' + count + '問に置き換えますか？');
   }
+  async function verifyQuestionImages(list) {
+    // The file header alone cannot tell whether a picture was truncated.
+    const checked = new Set();
+    for (const [index, q] of list.entries()) {
+      const src = q.format?.type === 'point' && q.format.image;
+      if (!src || checked.has(src)) continue;
+      const image = new Image();
+      image.src = src;
+      try {
+        await image.decode();
+      } catch {
+        throw new Error('第' + (index + 1) + '問の画像を読み込めません。元の画像を確認してください。');
+      }
+      checked.add(src);
+    }
+  }
   async function readImport() {
     const file = document.getElementById('import-file').files[0];
     if (!file) throw new Error('問題セットのファイルを選んでください。');
@@ -907,13 +940,19 @@
     try { obj = JSON.parse(await file.text()); }
     catch { throw new Error('ファイルを読めませんでした。書き出したJSONファイルを選んでください。'); }
     const list = QuizSetsStore.validateImport(obj && obj.questions);
+    await verifyQuestionImages(list);
     const name = document.getElementById('import-name').value.trim() || (typeof obj.name === 'string' && obj.name.trim()) || file.name.replace(/\.json$/i, '');
     return { name, list };
   }
   async function importFile(useNow) {
     const notice = document.getElementById('import-notice');
+    const inputs = document.querySelectorAll('[data-pane=import] button, [data-pane=import] input');
+    inputs.forEach(input => { input.disabled = true; });
+    notice.textContent = '問題を確認しています…';
     try {
       const { name, list } = await readImport();
+      notice.textContent = '';
+      if (!document.getElementById('modal-sets').open) return;
       if (useNow) {
         if (!approveReplacement(name, list.length)) return;
         questions = list;
@@ -930,11 +969,23 @@
       }
       document.getElementById('import-file').value = '';
       document.getElementById('import-name').value = '';
-    } catch (error) { notice.textContent = error.message; }
+    } catch (error) {
+      notice.textContent = error.message;
+    } finally {
+      inputs.forEach(input => { input.disabled = false; });
+    }
   }
   document.getElementById('btn-do-import').addEventListener('click', () => importFile(false));
   document.getElementById('btn-import-to-list').addEventListener('click', () => importFile(true));
 
+  let soundPreview = null;
+  function stopSoundPreview() {
+    if (!soundPreview) return;
+    soundPreview.audio.pause();
+    soundPreview.button.textContent = '試聴';
+    soundPreview = null;
+  }
+  document.getElementById('modal-sounds').addEventListener('close', stopSoundPreview);
   document.getElementById('btn-open-sounds').addEventListener('click', () => {
     openModal('modal-sounds');
     renderSoundConfig();
@@ -959,7 +1010,7 @@
             <option value="synth" ${mode === 'synth' ? 'selected' : ''}>内蔵の音</option>
             <option value="local" ${mode === 'local' ? 'selected' : ''}>自分のファイル</option>
           </select>
-          <button class="btn small ghost" type="button" data-role="preview" data-key="${key}">▶ 試聴</button>
+          <button class="btn small ghost" type="button" data-role="preview" data-key="${key}">試聴</button>
         </div>
         <div class="sound-row" data-role="local-row" style="${mode === 'local' ? '' : 'display:none;'}">
           <span>音源ファイル</span>
@@ -970,10 +1021,19 @@
             <button class="btn small ghost" type="button" data-role="clear" data-key="${key}">クリア</button>
           </div>
         </div>`;
+      updatePreview(card, key);
       wrap.appendChild(card);
     });
 
+    function updatePreview(card, key) {
+      const mode = QuizSound.getMode(key);
+      const noFile = !QuizSound.getLocalName(key);
+      card.querySelector('[data-role=preview]').disabled = mode === 'off' || mode === 'local' && noFile;
+      card.querySelector('[data-role=clear]').disabled = noFile;
+    }
+
     wrap.onchange = async (e) => {
+      stopSoundPreview();
       const sel = e.target.closest('select[data-role="mode"]');
       if (sel) {
         const key = sel.getAttribute('data-key');
@@ -993,6 +1053,7 @@
         // ファイル名再表示（cache から）
         const nameEl = card.querySelector('[data-role="file-name"]');
         if (nameEl) nameEl.textContent = QuizSound.getLocalName(key) || '未選択';
+        updatePreview(card, key);
         return;
       }
       const fi = e.target.closest('input[data-role="file"]');
@@ -1016,6 +1077,7 @@
         sel2.value = 'local';
         card.querySelector('[data-role="local-row"]').style.display = '';
         card.querySelector('[data-role="file-name"]').textContent = QuizSound.getLocalName(key) || file.name;
+        updatePreview(card, key);
         fi.value = '';
       }
     };
@@ -1026,18 +1088,39 @@
       const key = t.getAttribute('data-key');
       const role = t.getAttribute('data-role');
       if (role === 'preview') {
+        const wasPlaying = soundPreview?.button === t;
+        stopSoundPreview();
+        if (wasPlaying) return;
         unlockSound();
-        QuizSound.play(key);
+        if (QuizSound.getMode(key) === 'synth') {
+          QuizSound.previewSynth(key);
+          return;
+        }
+        const audio = QuizSound.createPreview(key);
+        if (!audio) {
+          feedback.textContent = '音源を確認できません。もう一度ファイルを選んでください。';
+          return;
+        }
+        t.textContent = '停止';
+        soundPreview = { button: t, audio };
+        audio.onended = () => { if (soundPreview?.audio === audio) stopSoundPreview(); };
+        audio.play().catch(() => {
+          if (soundPreview?.audio !== audio) return;
+          stopSoundPreview();
+          feedback.textContent = '音源を再生できませんでした。別のファイルを選んでください。';
+        });
       } else if (role === 'select') {
         const card = t.closest('.panel');
         card.querySelector('input[data-role="file"]').click();
       } else if (role === 'clear') {
+        stopSoundPreview();
         QuizSound.clearLocalFile(key).then(() => {
           const card = t.closest('.panel');
           const sel = card.querySelector('select[data-role="mode"]');
           if (sel.value === 'local') sel.value = 'off';
           card.querySelector('[data-role="local-row"]').style.display = 'none';
           card.querySelector('[data-role="file-name"]').textContent = '未選択';
+          updatePreview(card, key);
           sel.focus();
           feedback.textContent = '音源ファイルを削除しました。';
         }).catch(() => { feedback.textContent = '音源を削除できませんでした。ブラウザーの保存設定を確認してください。'; });
@@ -1061,12 +1144,16 @@
   });
 
   function startIndex() {
+    if (lastState?.questionActive && hostCurrentIndex >= 0) {
+      return questions.findIndex((q, i) => i > hostCurrentIndex && !questionError(q));
+    }
     if (selectedIdx >= 0 && questions[selectedIdx]) return selectedIdx;
     if (hostCurrentIndex >= 0 && questions[hostCurrentIndex]) return hostCurrentIndex;
     return questions.findIndex(q => !questionError(q));
   }
   function canStart() {
-    return hostReady && lastState && !titleActive && !lastState.revealing && !lastState.answeringId && !lastState.results;
+    return hostReady && lastState && !titleActive && !(lastState.questionActive && !lastState.questionStartedAt && !lastState.questionSettled) &&
+      !lastState.revealing && !lastState.answeringId && !lastState.results;
   }
   function showLiveFormat(state) {
     const f = state.questionActive && state.answerFormat;
@@ -1096,7 +1183,7 @@
     const idx = startIndex();
     const start = document.getElementById('btn-start');
     start.disabled = !canStart() || idx < 0 || !!questionError(questions[idx]);
-    start.textContent = idx < 0 ? '出題する' : '第' + ((state.qNumber || 0) + 1) + '問を出す';
+    start.textContent = idx < 0 ? (state.questionActive ? '次の問題なし' : '出題する') : '第' + ((state.qNumber || 0) + 1) + '問を出す';
     const automatic = state.answerFormat && state.answerFormat.type !== 'oral';
     document.getElementById('btn-correct').disabled = !ready || !state.answeringId || automatic;
     document.getElementById('btn-wrong').disabled = !ready || !state.answeringId || automatic;
@@ -1112,7 +1199,7 @@
     const prompt = document.getElementById('stage-prompt');
     prompt.hidden = !!(state.questionActive || titleActive);
     prompt.textContent = idx >= 0 && questions[idx].text.trim() ? '出題予定　' + questions[idx].text : questions.length ? '問題文を入力してください。' : 'まだ問題がありません。';
-    const key = currentAnswer || questions[idx];
+    const key = state.questionActive ? currentAnswer : questions[idx];
     const solution = formats.solution(key);
     const keyPanel = document.getElementById('answer-key');
     keyPanel.hidden = !solution.answer && !solution.point;
@@ -1132,16 +1219,20 @@
     if (!canStart() || index < 0 || questionError(questions[index])) return;
     unlockSound();
     readEditorFieldsIntoModel();
-    pushQuestions(ok => { if (ok) hostStartQuestionAt(index); });
+    requestQuestion(index);
   });
-  document.getElementById('btn-reveal-answer').addEventListener('click', () => hostEmit('host:showExplanation'));
+  function progressAction(event) {
+    const { qNumber, currentIndex } = lastState;
+    hostEmit(event, { qNumber, currentIndex });
+  }
+  document.getElementById('btn-reveal-answer').addEventListener('click', () => progressAction('host:showExplanation'));
   document.getElementById('btn-resume').addEventListener('click', () => {
     unlockSound();
-    hostEmit('host:resumeQuestion');
+    progressAction('host:resumeQuestion');
   });
   document.getElementById('btn-next').addEventListener('click', () => {
     unlockSound();
-    hostEmit('host:nextQuestion');
+    progressAction('host:nextQuestion');
   });
   for (const verdict of ['correct', 'wrong']) {
     document.getElementById('btn-' + verdict).addEventListener('click', event => {
@@ -1202,19 +1293,15 @@
     itemsLockNote.textContent = locked
       ? 'この試合で使える種類は確定しています。'
       : '使う種類を選んでください。第1問を出すと確定します。';
-    hostItemsConfig.innerHTML = '';
-    window.ITEM_CATALOG.forEach(def => {
+    if (!hostItemsConfig.childElementCount) window.ITEM_CATALOG.forEach(def => {
       const lab = document.createElement('label');
       const cb = document.createElement('input');
       cb.type = 'checkbox';
       cb.value = def.id;
-      cb.checked = enabled && enabledIds.includes(def.id);
-      cb.disabled = locked || !enabled;
-      lab.className = locked || !enabled ? 'locked' : '';
       lab.appendChild(cb);
       const nameSpan = document.createElement('span');
       nameSpan.className = 'item-config-name';
-      nameSpan.textContent = `${def.emoji} ${def.name}`;
+      nameSpan.append(QuizItemArt.icon(def.id), def.name);
       lab.appendChild(nameSpan);
       if (def.desc) {
         const descSpan = document.createElement('span');
@@ -1224,6 +1311,11 @@
       }
       hostItemsConfig.appendChild(lab);
     });
+    for (const cb of hostItemsConfig.querySelectorAll('input')) {
+      cb.checked = enabled && enabledIds.includes(cb.value);
+      cb.disabled = bulkDisabled;
+      cb.parentElement.classList.toggle('locked', bulkDisabled);
+    }
     renderHostGrantPanel();
   }
   function getHostItemsConfigPayload() {
@@ -1263,7 +1355,16 @@
       if (typeof cb === 'function') cb(res);
     });
   }
-  function hostStartQuestionAt(index) {
+  function requestQuestion(index) {
+    const { qNumber } = lastState;
+    const question = questions[index];
+    pushQuestions(ok => {
+      if (ok && questions[index] === question && lastState.qNumber === qNumber && canStart()) {
+        hostStartQuestionAt(index, qNumber, question.id);
+      }
+    });
+  }
+  function hostStartQuestionAt(index, qNumber, questionId) {
     if (!roomCode) {
       alert('部屋がまだありません。ページを再読み込みするか、しばらく待ってから出題してください。');
       return;
@@ -1275,10 +1376,13 @@
     hostEmit('host:setSpeed', { ms: sliderToMs(speedSlider.value) });
     hostEmit('host:startQuestionAt', {
       index,
+      qNumber,
+      questionId,
       itemsEnabled: cfg.itemsEnabled,
       enabledIds: cfg.enabledIds
     }, (res) => {
       if (res && !res.ok) {
+        if (res.error === 'stale_question' || res.error === 'busy') return;
         alert(res.message || '出題できませんでした。問題リストを確認してください。');
       } else if (res && res.ok) {
         stage.setAttribute('tabindex', '-1');
@@ -1443,13 +1547,13 @@
   resultsBackdrop.addEventListener('close', stopResultsCue);
   document.getElementById('btn-show-results').addEventListener('click', () => {
     unlockSound();
-    hostEmit('host:showResults');
+    progressAction('host:showResults');
   });
   document.getElementById('btn-results-close').addEventListener('click', () => {
     hostEmit('host:hideResults');
   });
   document.getElementById('btn-replay-quiz').addEventListener('click', () => {
-    if (!confirm('スコアと出題済みフラグをリセットして、もう一度クイズを始めますか？\n（参加者と問題リストはそのまま保持されます）')) return;
+    if (!confirm('全員の得点とアイテムをリセットして、最初の問題からやり直しますか？')) return;
     if (!roomCode) {
       alert('部屋に接続されていません。ページを再読み込みしてください。');
       return;
@@ -1501,7 +1605,7 @@
     let target = ({ '?': 'btn-shortcuts', '/': 'btn-shortcuts', o: 'btn-correct', '1': 'btn-correct', x: 'btn-wrong', '2': 'btn-wrong', n: 'btn-next', s: 'btn-shuffle-questions' })[key];
     if (key === 'r' && canStart() && lastState.currentIndex >= 0) {
       e.preventDefault();
-      hostStartQuestionAt(lastState.currentIndex);
+      requestQuestion(lastState.currentIndex);
       return;
     }
     if (key === ' ' && lastState && !lastState.answeringId && !lastState.revealing) {
@@ -1552,7 +1656,7 @@
       caretEl.style.display = 'none'; stage.classList.remove('paused');
       phaseLabel.textContent = '待機中';
     }
-    qIndexEl.textContent = state.qNumber > 0 ? `第${toFullWidth(state.qNumber)}問` : '';
+    qIndexEl.textContent = state.questionActive && state.qNumber > 0 ? `第${toFullWidth(state.qNumber)}問` : '';
 
     // スコア表示トグルの見た目を同期
     updateShowScoreButton(state);
@@ -1568,6 +1672,7 @@
     }
     if (state.answeringId) phaseLabel.textContent = '回答中';
     else if (state.questionSettled) phaseLabel.textContent = '判定終了';
+    else if (!state.questionActive && state.currentIndex >= 0) phaseLabel.textContent = '次の問題';
     else if (state.buzzOpen && !state.revealing) phaseLabel.textContent = '早押し受付中';
     const verdict = document.getElementById('host-verdict');
     const last = state.lastJudgement;
@@ -1644,6 +1749,7 @@
     phaseLabel.textContent = '出題中';
   });
   socket.on('questionPrepared', ({ index } = {}) => {
+    clearTitleOverlay();
     motion.clear();
     currentAnswer = null;
     if (Number.isInteger(index) && questions[index]) { selectedIdx = hostCurrentIndex = index; loadEditor(); }
@@ -1653,6 +1759,7 @@
     phaseLabel.textContent = '次の問題';
   });
   socket.on('nextQuestion', () => {
+    clearTitleOverlay();
     motion.clear();
     currentAnswer = null;
     typedEl.textContent = '';
@@ -1703,7 +1810,7 @@
     const ans = (answer || '').trim();
     const exp = (explanation || '').trim();
     if (!ans && !exp) return;
-    document.getElementById('exp-answer').textContent = ans ? `正解: ${ans}` : '';
+    document.getElementById('exp-answer').textContent = ans;
     document.getElementById('exp-text').textContent = exp;
     document.getElementById('explanation-banner').classList.add('show');
   }
@@ -1714,6 +1821,7 @@
   socket.on('showResults', ({ players }) => showResults(players, true));
   socket.on('hideResults', () => closeModal('results-backdrop'));
   socket.on('quizReplayed', () => {
+    clearTitleOverlay();
     motion.clear();
     currentAnswer = null;
     closeModal('results-backdrop');
@@ -1731,6 +1839,8 @@
       lastState.players.forEach(p => { p.score = 0; });
     }
     hostCurrentIndex = -1;
+    selectedIdx = questions.findIndex(q => !questionError(q));
+    loadEditor();
     if (lastState) {
       renderScoreboard(lastState);
     }
@@ -1751,6 +1861,13 @@
   // ===== 描画ヘルパ =====
   const titleOverlay = document.getElementById('title-overlay');
   let titleTimer1 = null, titleTimer2 = null;
+  function clearTitleOverlay() {
+    clearTimeout(titleTimer1);
+    clearTimeout(titleTimer2);
+    titleOverlay.classList.remove('show', 'fading');
+    titleActive = false;
+    clearRevealQueue();
+  }
   function showTitleOverlay(qNumber) {
     if (!titleOverlay || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     if (titleTimer1) clearTimeout(titleTimer1);
@@ -1886,6 +2003,7 @@
   }
 
   function showResults(players, sound) {
+    clearTitleOverlay();
     motion.clear();
     const sorted = [...players].sort((a, b) => b.score - a.score);
     let rank = 0;

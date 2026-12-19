@@ -26,12 +26,19 @@
     }
   }
 
-  function mount(root, send) {
+  function mount(root, send, saveDraft) {
     const heading = el('h2', 'answer-board-title');
     heading.id = root.id + '-title';
     root.setAttribute('aria-labelledby', heading.id);
     const options = el('ol', 'answer-options');
     const map = el('div', 'answer-map');
+    const viewport = el('div', 'answer-map-window');
+    const toolbar = el('div', 'answer-board-tools');
+    const zoom = el('button', 'answer-map-zoom', '拡大');
+    zoom.type = 'button';
+    zoom.setAttribute('aria-pressed', 'false');
+    toolbar.append(heading, zoom);
+    viewport.append(map);
     const image = el('img');
     const pick = el('button', 'answer-map-pick');
     pick.type = 'button';
@@ -61,7 +68,7 @@
     form.append(input, undo, submit);
     const status = el('p', 'answer-submit-status');
     status.setAttribute('role', 'status');
-    root.append(heading, options, map, imageError, hint, position, form, status);
+    root.append(toolbar, options, viewport, imageError, hint, position, form, status);
 
     let formatKey = '';
     let type = '';
@@ -73,16 +80,27 @@
     let required = 1;
     let solutionKey = '';
     let confirmingComposition = false;
+    let usingKeys = false;
     let buttons = [];
+    function setZoom(enlarged) {
+      viewport.classList.toggle('enlarged', enlarged);
+      zoom.setAttribute('aria-pressed', String(enlarged));
+      zoom.textContent = enlarged ? '縮小' : '拡大';
+      const center = aim || points.at(-1) || { x:.5, y:.5 };
+      viewport.scrollLeft = enlarged ? image.clientWidth * center.x - viewport.clientWidth / 2 : 0;
+      viewport.scrollTop = enlarged ? image.clientHeight * center.y - viewport.clientHeight / 2 : 0;
+    }
+    zoom.addEventListener('click', () => setZoom(!viewport.classList.contains('enlarged')));
     function controls() {
       const interactive = Boolean(send && turn);
       root.hidden = !type || (type === 'text' && !interactive);
       root.classList.toggle('answering', interactive);
       for (const button of buttons) if (button.tagName === 'BUTTON') button.disabled = !interactive || busy;
       const picking = interactive && type === 'point';
+      zoom.hidden = type !== 'point' || !imageReady || !send;
       pick.hidden = !picking || !imageReady;
       pick.disabled = !picking || busy;
-      hint.hidden = !picking || !imageReady;
+      hint.hidden = !picking || !imageReady || !usingKeys;
       position.hidden = !picking;
       form.hidden = !interactive || (type !== 'text' && !picking);
       input.hidden = type !== 'text';
@@ -99,21 +117,37 @@
         return marker;
       }));
       place(cursor, aim);
-      const positionInfo = aim || points.at(-1);
+      const positionInfo = usingKeys && (aim || points.at(-1));
       position.textContent = '選択済み ' + points.length + '／' + required + 'か所' + (positionInfo ?
         '　左から' + Math.round(positionInfo.x * 100) + '%、上から' + Math.round(positionInfo.y * 100) + '%' : '');
       controls();
     }
-    function choosePoint(point) {
-      if (required === 1) points = [point];
-      else if (points.length < required) points.push(point);
-      aim = null;
+    function storeSelection() {
+      saveDraft?.(turn, { points });
       drawSelection();
+      if (usingKeys && viewport.classList.contains('enlarged')) {
+        const active = aim ? cursor : marks.lastElementChild;
+        active?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    }
+    function choosePoint(point) {
+      status.textContent = '';
+      if (required === 1) points = [point];
+      else if (points.some(p => Math.hypot((p.x - point.x) * image.clientWidth, (p.y - point.y) * image.clientHeight) < 3)) {
+        status.textContent = 'そこにはすでに印があります。';
+      } else if (points.length < required) points.push(point);
+      else status.textContent = '選び直すには「最後を取り消す」を押してください。';
+      aim = null;
+      storeSelection();
+    }
+    function commitCursor() {
+      choosePoint(aim || (required === 1 && points[0]) || { x:.5, y:.5 });
     }
     undo.addEventListener('click', () => {
       points.pop();
       aim = null;
-      drawSelection();
+      status.textContent = '';
+      storeSelection();
     });
     image.addEventListener('load', () => {
       imageReady = image.naturalWidth > 0;
@@ -131,7 +165,8 @@
     });
     pick.addEventListener('click', event => {
       if (!turn || busy || !imageReady) return;
-      if (event.detail === 0) { choosePoint(aim || { x:.5, y:.5 }); return; }
+      usingKeys = event.detail === 0;
+      if (event.detail === 0) { commitCursor(); return; }
       const box = image.getBoundingClientRect();
       if (box.width && box.height) choosePoint({
         x: Math.max(0, Math.min(1, (event.clientX - box.left) / box.width)),
@@ -140,9 +175,10 @@
     });
     const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     pick.addEventListener('keydown', event => {
+      usingKeys = true;
       if (event.key === 'Enter' && turn && !busy && imageReady) {
         event.preventDefault();
-        if (!event.repeat) choosePoint(aim || { x:.5, y:.5 });
+        if (!event.repeat) commitCursor();
         return;
       }
       const direction = arrows[event.key];
@@ -152,9 +188,16 @@
       const start = aim || points.at(-1) || { x:.5, y:.5 };
       aim = { x: Math.max(0, Math.min(1, start.x + direction[0] * step)), y: Math.max(0, Math.min(1, start.y + direction[1] * step)) };
       if (required === 1) choosePoint(aim);
-      else drawSelection();
+      else storeSelection();
     });
-    input.addEventListener('input', controls);
+    pick.addEventListener('focus', () => {
+      usingKeys = pick.matches(':focus-visible');
+      controls();
+    });
+    input.addEventListener('input', () => {
+      saveDraft?.(turn, { text: input.value });
+      controls();
+    });
     input.addEventListener('keydown', event => {
       if (event.key === 'Enter' && (event.isComposing || event.keyCode === 229)) {
         // Let the IME accept its candidate without submitting this form.
@@ -167,7 +210,7 @@
       if (confirmingComposition || submit.disabled || !turn || !send) return;
       send(type === 'point' ? (required === 1 ? points[0] : { points: points.slice() }) : input.value.trim());
     });
-    function update(format, questionNumber, key, revealed) {
+    function update(format, questionNumber, key, revealed, draft) {
       const nextType = titles[format?.type] ? format.type : '';
       const nextKey = nextType ? JSON.stringify([questionNumber, nextType, format.options, format.image, format.alt, format.requiredCount]) : '';
       const changed = formatKey !== nextKey;
@@ -177,9 +220,9 @@
         heading.textContent = titles[type] || '';
         required = type === 'point' ? format.requiredCount || 1 : 1;
         if (type === 'point') {
-          heading.textContent = required > 1 ? '画像の位置を' + required + 'か所選択' : '画像の位置を1か所選択';
-          hint.textContent = required > 1 ? '画像をタップして位置を追加します。キーボードでは矢印で移動し、Enterで追加します。Shift＋矢印で大きく移動できます。' :
-            '画像をタップして位置を選んでください。キーボードでは矢印キーで1%、Shift＋矢印キーで10%ずつ移動できます。';
+          heading.textContent = '画像で' + required + 'か所選択';
+          hint.textContent = required > 1 ? '矢印で移動、Enterで印を追加。Shift＋矢印で大きく移動できます。' :
+            '矢印キーで1%、Shift＋矢印で10%ずつ移動できます。';
         }
         options.replaceChildren();
         const labels = type === 'boolean' ? ['○', '×'] : type === 'choice' ? format.options || [] : [];
@@ -203,7 +246,8 @@
           return button;
         });
         options.hidden = !labels.length;
-        map.hidden = type !== 'point';
+        viewport.hidden = type !== 'point';
+        setZoom(false);
         imageReady = false;
         imageError.hidden = true;
         const src = type === 'point' ? localImage(format.image) : '';
@@ -218,10 +262,13 @@
       }
       if (changed || turn !== key) {
         turn = key;
-        points = [];
+        points = key && type === 'point' && Array.isArray(draft?.points) ?
+          draft.points.slice(0, required).filter(p => Number.isFinite(p?.x) && Number.isFinite(p?.y) &&
+            p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1) : [];
         aim = null;
+        usingKeys = false;
         busy = false;
-        input.value = '';
+        input.value = key && type === 'text' && typeof draft?.text === 'string' ? draft.text : '';
         position.textContent = status.textContent = '';
         drawSelection();
       }

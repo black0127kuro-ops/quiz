@@ -36,6 +36,7 @@
   async function loadSpotPractice() {
     const feedback = document.getElementById('spot-feedback');
     const reset = document.getElementById('spot-reset');
+    const reveal = document.getElementById('spot-reveal');
     try {
       const response = await fetch('/examples/answer-formats.json');
       if (!response.ok) throw new Error();
@@ -43,19 +44,24 @@
       const question = questions.find(q => q.format?.type === 'point');
       const prompt = { ...QuizAnswerFormats.publicFormat(question), image: '/examples/harbor.webp' };
       let attempt = 1;
-      const board = QuizAnswerBoard.mount(document.getElementById('practice-spots'), value => {
-        const correct = QuizAnswerFormats.grade(question, value);
-        if (correct) {
-          board.update(prompt, 1, null, QuizAnswerFormats.solution(question));
-          feedback.textContent = '3か所とも正解です。' + question.explanation;
-          reset.hidden = false;
-        } else {
-          feedback.textContent = '惜しい！ 絵をもう一度見比べて、3か所を選び直してください。';
-          board.update(prompt, 1, ++attempt);
-        }
+      function showAnswer(correct) {
+        board.update(prompt, 1, null, QuizAnswerFormats.solution(question));
+        feedback.textContent = (correct ? '3か所とも正解です。' : '') + question.explanation;
+        reveal.hidden = true;
+        reset.hidden = false;
+        reset.focus({ preventScroll: true });
+      }
+      const root = document.getElementById('practice-spots');
+      const board = QuizAnswerBoard.mount(root, value => {
+        if (QuizAnswerFormats.grade(question, value)) return showAnswer(true);
+        feedback.textContent = '違う場所に印がついています。「最後を取り消す」で選び直せます。';
       });
+      root.addEventListener('click', () => { if (reset.hidden) feedback.textContent = ''; });
+      reveal.addEventListener('click', () => showAnswer(false));
+      reveal.hidden = false;
       reset.addEventListener('click', () => {
         reset.hidden = true;
+        reveal.hidden = false;
         feedback.textContent = '';
         board.update(prompt, 1, ++attempt);
         board.focus();

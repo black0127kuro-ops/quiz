@@ -38,6 +38,38 @@ function use(client, itemId) {
   return reply;
 }
 
+test('score hiding also covers bonus announcements in the room, in history and after reconnect', async t => {
+  const game = await createGame(t, ['jackpot']);
+  const player = await game.join('出場者');
+  const spectator = await game.connect();
+  const floor = [], privateFeed = [];
+  spectator.on('itemFeed', message => floor.push(message));
+  game.host.on('itemFeed', message => privateFeed.push(message));
+  await request(spectator, 'watchRoom', { code: game.code });
+  await game.hostRequest('host:setQuestions', { questions: [{ text: '倍になる問題', points: 37 }] });
+  const display = enabled => game.host.emit('host:setShowScore', { code: game.code, enabled });
+  display(false);
+  assert.ok((await game.grant(player, 'jackpot')).ok);
+  assert.ok((await use(player, 'jackpot')).ok);
+  await game.hostRequest('host:startQuestionAt', { index: 0 });
+  await until(() => player.state.buzzOpen);
+  player.emit('buzz');
+  await until(() => game.host.state.answeringId);
+  game.host.emit('host:correct', { code: game.code });
+  await until(() => spectator.state.questionSettled && player.state.questionSettled && game.host.state.questionSettled);
+  const includesScore = list => list.some(m => /37点|74点/.test(JSON.stringify(m)));
+  assert.equal(includesScore(floor), false);
+  assert.equal(includesScore(player.feed), false);
+  assert.ok(includesScore(privateFeed));
+  display(true);
+  await until(() => includesScore(player.history));
+  display(false);
+  await until(() => !includesScore(player.history));
+  const back = await game.join('出場者', player.seat.playerToken);
+  await until(() => back.history.length >= 3);
+  assert.equal(includesScore(back.history), false);
+});
+
 test('a reservation protects both cards, shields have a separate allowance, and a replay restores allowances', { timeout: 15000 }, async t => {
   const game = await createGame(t, ['flip', 'mirror', 'shield']);
   const first = await game.join('使う人');

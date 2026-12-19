@@ -380,5 +380,24 @@
     ctx.restore();
   }
 
-  window.QuizItemArt = { draw };
+  // Reuse a still from the animation in the host's checklist and the player's hand.
+  const thumbnails = new Map();
+  function icon(itemId) {
+    if (!thumbnails.has(itemId)) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 120;
+      canvas.height = 64;
+      const context = canvas.getContext('2d');
+      if (!context) return document.createTextNode('');
+      draw(context, itemId, .68, 'activate');
+      thumbnails.set(itemId, canvas.toDataURL());
+    }
+    const image = document.createElement('img');
+    image.className = 'item-icon';
+    image.alt = '';
+    image.src = thumbnails.get(itemId);
+    return image;
+  }
+
+  window.QuizItemArt = { draw, icon };
 })();

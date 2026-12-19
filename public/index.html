@@ -22,7 +22,7 @@
   <main id="main" class="entry-layout">
     <section aria-labelledby="join-title" class="entry-main">
       <h1 id="join-title">部屋に入る</h1>
-      <p class="intro-line">司会から聞いた部屋番号を入力してください。</p>
+      <p class="intro-line">部屋番号は司会に聞いてください。</p>
       <form id="join-form" novalidate>
         <div class="field">
           <label for="code">部屋番号 <small>数字4桁</small></label>
@@ -37,22 +37,25 @@
         <button id="btn-join" class="entry-submit" type="submit"><span>参加する</span><span aria-hidden="true">→</span></button>
         <p id="join-notice" class="field-error" role="status"></p>
       </form>
-      <details class="host-entry" id="host-entry">
-        <summary><span class="entry-role">司会の方</span><span>部屋をつくる</span><span class="open-indicator" aria-hidden="true"></span></summary>
-        <form id="host-form">
-          <p>参加者に伝える4桁の番号を発行します。</p>
-          <div class="agree-row"><input type="checkbox" id="agree-terms" required><label for="agree-terms"><a href="/terms" target="_blank" rel="noopener">利用規約</a>に同意します</label></div>
-          <button id="btn-create" class="btn" type="submit">部屋をつくる</button>
-          <p id="create-notice" class="field-error" role="status"></p>
-        </form>
-      </details>
+      <div class="entry-options">
+        <details class="host-entry" id="host-entry">
+          <summary><span class="entry-role">司会の方</span><span>部屋をつくる</span><span class="open-indicator" aria-hidden="true"></span></summary>
+          <form id="host-form">
+            <p>参加者に伝える4桁の番号を発行します。</p>
+            <div class="agree-row"><input type="checkbox" id="agree-terms" required><label for="agree-terms"><a href="/terms" target="_blank" rel="noopener">利用規約</a>に同意します</label></div>
+            <button id="btn-create" class="btn" type="submit">部屋をつくる</button>
+            <p id="create-notice" class="field-error" role="status"></p>
+          </form>
+        </details>
+        <a id="watch-entry" href="/audience">観覧・会場投影</a>
+      </div>
     </section>
     <aside class="practice" aria-labelledby="practice-title">
       <header class="practice-head"><h2 id="practice-title">早押しの練習</h2><span class="lamp" aria-hidden="true"></span></header>
       <div class="practice-deck">
         <button id="practice-buzz" type="button" class="practice-buzzer" aria-label="練習用の早押しボタン"><span>押</span></button>
       </div>
-      <div class="practice-foot"><p id="practice-feedback" role="status">試しに一度、押してみましょう。</p></div>
+      <div class="practice-foot"><p id="practice-feedback" role="status">「押」かスペースキーで練習できます。</p></div>
     </aside>
   </main>
   <footer class="site-footer entry-footer"><span>早押しクイズ</span><a href="/terms">利用規約</a></footer>

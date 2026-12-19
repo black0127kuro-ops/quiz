@@ -14,6 +14,19 @@
   document.getElementById('me-nick').textContent = nick;
 
   const tokenKey = 'playerToken:' + code;
+  const draftKey = 'answerDraft:' + code;
+  function saveDraft(turn, value) {
+    try {
+      if (turn) sessionStorage.setItem(draftKey, JSON.stringify({ turn, value }));
+      else sessionStorage.removeItem(draftKey);
+    } catch { /* A full store must not interrupt an answer. */ }
+  }
+  function restoreDraft(turn) {
+    try {
+      const draft = JSON.parse(sessionStorage.getItem(draftKey));
+      if (draft?.turn === turn) return draft.value;
+    } catch { /* Ignore an unreadable draft. */ }
+  }
   const motion = window.QuizItemMotion.mount(document.querySelector('.button-column [data-item-motion]'));
   const handMount = document.querySelector('[data-item-motion="hand"]');
   const handMotion = window.QuizItemMotion.mount(handMount);
@@ -26,6 +39,7 @@
   let joined = false;
   let restoringText = false;
   function backToEntry(message) {
+    saveDraft(null);
     clearMotion();
     joined = false;
     sessionStorage.setItem('joinError', message);
@@ -58,7 +72,7 @@
       applyItemVisuals();
       joined = true;
       connection.hidden = true;
-      if (lastState) updateBuzzButton(lastState);
+      submittedTurn = null;
     });
   });
   function showConnection(text) {
@@ -101,6 +115,7 @@
       sessionStorage.removeItem(tokenKey);
       sessionStorage.removeItem('playerRoom');
       sessionStorage.removeItem('playerNick');
+      saveDraft(null);
       location.replace('/');
     });
   });
@@ -108,15 +123,21 @@
   // 押ボタンの左右配置トグル（localStorage に永続化）
   const buzzRow = document.getElementById('buzz-row');
   const SIDE_KEY = 'quiz-buzzer-buzz-side';
+  function readPreference(key) {
+    try { return localStorage.getItem(key); } catch { return null; }
+  }
+  function savePreference(key, value) {
+    try { localStorage.setItem(key, value); } catch { /* Use the current tab's selection. */ }
+  }
   const sideButton = document.getElementById('btn-toggle-side');
   function setButtonSide(side) {
     buzzRow.classList.toggle('left', side === 'left');
     sideButton.setAttribute('aria-pressed', String(side === 'left'));
   }
-  setButtonSide(localStorage.getItem(SIDE_KEY));
+  setButtonSide(readPreference(SIDE_KEY));
   sideButton.addEventListener('click', () => {
     const side = buzzRow.classList.contains('left') ? 'right' : 'left';
-    localStorage.setItem(SIDE_KEY, side);
+    savePreference(SIDE_KEY, side);
     setButtonSide(side);
   });
 
@@ -142,7 +163,7 @@
       buzzBtnEarly.textContent = '';
       buzzBtnEarly.setAttribute('aria-label', '早押し（' + skin.label + '）');
     }
-    localStorage.setItem(SKIN_KEY, skin.id);
+    savePreference(SKIN_KEY, skin.id);
     skinBar.querySelectorAll('.skin-pick').forEach(btn => {
       const selected = btn.dataset.skin === skin.id;
       btn.classList.toggle('active', selected);
@@ -161,7 +182,7 @@
     btn.addEventListener('click', () => applyBuzzSkin(skin.id));
     skinBar.appendChild(btn);
   });
-  const savedSkin = localStorage.getItem(SKIN_KEY);
+  const savedSkin = readPreference(SKIN_KEY);
   applyBuzzSkin(BUZZ_SKINS.some(s => s.id === savedSkin) ? savedSkin : 'default');
 
   // -------------------- お助けアイテム --------------------
@@ -200,10 +221,10 @@
     return myItemEffects.slow2x ? Math.max(20, base * 2) : Math.max(20, base);
   }
   function onTitleRevealReady() {
+    if (lastState) updateBuzzButton(lastState);
     const startText = () => {
       revealGateOpenAt = performance.now() + (myItemEffects.delayMs || 0);
       showAvailableText();
-      if (lastState) updateBuzzButton(lastState);
     };
     if (myItemEffects.flash && myItemEffects.fullText) {
       typedEl.textContent = myItemEffects.fullText;
@@ -243,10 +264,11 @@
       btn.className = 'item-btn';
       btn.disabled = !windowOpen || !lastState?.itemsEnabled || !itemInventory.enabled || !enabled ||
         itemRequestPending || used >= limit || Boolean(itemInventory.queued && !item.instant);
-      btn.innerHTML = `<span class="item-btn-head"><span class="emoji" aria-hidden="true">${item.emoji}</span>
+      btn.innerHTML = `<span class="item-btn-head">
         <span class="name">${escapeHtml(item.name)}</span><span class="uses">手持ち ${count}</span></span>
         <span class="item-desc">${escapeHtml(item.desc)}</span>
         <span class="item-desc">この試合の使用回数　${used}／${limit}${enabled ? '' : ' · この種類はオフです'}</span>`;
+      btn.querySelector('.item-btn-head').prepend(QuizItemArt.icon(item.id));
       btn.addEventListener('click', () => {
         if (btn.disabled || itemRequestPending || !socket.connected) return;
         itemRequestPending = true;
@@ -295,7 +317,7 @@
   const boardWait = document.getElementById('board-wait');
   const buzzStatus = document.getElementById('buzz-status');
   const buzzInstruction = document.getElementById('buzz-instruction');
-  const answerBoard = window.QuizAnswerBoard.mount(document.getElementById('answer-board'), submitAnswer);
+  const answerBoard = window.QuizAnswerBoard.mount(document.getElementById('answer-board'), submitAnswer, saveDraft);
   const resultsDialog = document.getElementById('results-backdrop');
   let sentBuzz = false;
   let resultsShown = false;
@@ -355,7 +377,7 @@
     sentBuzz = true;
     keyboardBuzz = fromKeyboard;
     updateBuzzButton(lastState);
-    socket.emit('buzz');
+    socket.emit('buzz', { qNumber: lastState.qNumber, questionStartedAt: lastState.questionStartedAt });
     clearTimeout(buzzRetryTimer);
     buzzRetryTimer = setTimeout(() => {
       sentBuzz = false;
@@ -387,6 +409,7 @@
 
   // -------------------- Socket events --------------------
   socket.on('state', (state) => {
+    if (lastState?.answeringId === myPlayerId && state.answeringId !== myPlayerId) saveDraft(null);
     lastState = state;
     const motionEnabled = state.itemsEnabled && state.hostConnected !== false && !state.results;
     motion.setEnabled(motionEnabled);
@@ -428,9 +451,12 @@
 
     stage.classList.toggle('live-question', !!state.questionActive);
     qIndexEl.textContent = state.questionActive ? `第${state.qNumber}問` : '問題';
-    boardWait.hidden = titleActive || Boolean(typedEl.textContent) || Boolean(state.questionStartedAt);
-    boardWait.textContent = state.questionActive ? '問題文が表示されます。'
-      : state.qNumber ? '次の出題を待っています。' : '最初の問題を待っています。';
+    const earlyBuzz = state.buzzes.length && !state.revealIndex && !state.revealing;
+    boardWait.hidden = Boolean(typedEl.textContent) || (state.questionActive && !earlyBuzz);
+    if (!state.questionActive) {
+      const connected = state.players.filter(player => player.connected).length;
+      boardWait.textContent = connected + '人が参加中';
+    } else if (earlyBuzz) boardWait.textContent = '問題文が出る前に早押しがありました。';
     if (state.results) phaseLabel.textContent = '結果発表';
     else if (state.questionSettled) phaseLabel.textContent = '受付終了';
     else if (state.answeringId) phaseLabel.textContent = '回答中';
@@ -563,6 +589,8 @@
   });
   socket.on('questionPrepared', () => {
     clearMotion();
+    myItemEffects = {};
+    applyItemVisuals();
     typedEl.textContent = '';
     caretEl.style.display = 'none';
     resetText();
@@ -660,6 +688,10 @@
   socket.on('hideResults', closeResults);
   socket.on('quizReplayed', () => {
     clearMotion();
+    itemFeedList.replaceChildren();
+    itemFeedPanel.hidden = true;
+    itemMessage.textContent = '';
+    handItemId = null;
     closeResults();
     judgement.hidden = true;
     resetText();
@@ -755,7 +787,11 @@
     const { qNumber, answerDeadline } = lastState;
     socket.timeout(3500).emit('submitAnswer', { qNumber, answerDeadline, value }, (error, res) => {
       if (turn !== currentAnswerTurn(lastState)) return;
-      if (error) { answerBoard.setStatus('送信結果を確認しています。判定をお待ちください。', true); return; }
+      if (error) {
+        submittedTurn = null;
+        answerBoard.setStatus('回答の受付を確認できません。時間内にもう一度送信してください。', false);
+        return;
+      }
       if (res?.ok) { answerBoard.setStatus('回答を送信しました。', true); return; }
       if (res?.error === 'invalid_answer') {
         submittedTurn = null;
@@ -770,15 +806,16 @@
     const format = state?.questionActive && !state.results ? state.answerFormat : null;
     const turn = currentAnswerTurn(state);
     const focusBoard = turn && turn !== boardTurn && (keyboardBuzz || document.activeElement === buzzBtn || document.activeElement === buzzStatus);
+    const draft = turn && turn !== boardTurn ? restoreDraft(turn) : null;
     boardTurn = turn;
-    answerBoard.update(format, state?.qNumber, turn, state?.questionSettled ? state.explanation : null);
+    answerBoard.update(format, state?.qNumber, turn, state?.questionSettled ? state.explanation : null, draft);
     buzzRow.classList.toggle('digital-question', Boolean(format && format.type !== 'oral'));
     buzzRow.classList.toggle('digital-turn', Boolean(turn));
     const active = joined && socket.connected && state?.hostConnected && state.buzzOpen &&
       !state.results && !state.questionSettled && !titleActive && index < 0 && !answered && buzzes.length < 5;
     buzzBtn.disabled = !active || sentBuzz;
     let status = '出題待ち';
-    let hint = '問題文が流れると押せます。';
+    let hint = '';
     if (!joined || !state) { status = '接続中'; hint = '部屋に接続しています。'; }
     else if (!state.hostConnected) { status = '司会の接続待ち'; hint = '接続が戻るまでお待ちください。'; }
     else if (state.results) { status = '結果発表'; hint = '今回のクイズは終了しました。'; }
@@ -788,13 +825,14 @@
         text: '答えを入力して送信してください。', point: '画像で位置を選んで送信してください。' }[format.type]) : '声に出して答えてください。';
     }
     else if (answered || state.questionSettled) { status = '受付終了'; hint = '次の出題をお待ちください。'; }
-    else if (index >= 0) { status = `${index + 1}番目に受付`; hint = 'あなたの順番になったらお知らせします。'; }
+    else if (index >= 0) { status = `${index + 1}番目に受付`; hint = '順番が来るまでお待ちください。'; }
     else if (sentBuzz) { status = '送信中'; hint = '早押しの受付を確認しています。'; }
     else if (active) {
       status = '早押し受付中';
-      hint = state.answeringId ? '回答者の順番に並べます。' : '答えがわかったら押してください。';
+      hint = state.answeringId ? '今押すと、次の回答順に並べます。' : '答えがわかったら押してください。';
     } else if (buzzes.length >= 5) { status = '受付終了'; hint = '先着5人がそろいました。'; }
     if (buzzStatus.textContent !== status) buzzStatus.textContent = status;
+    buzzInstruction.hidden = !hint;
     buzzInstruction.textContent = hint;
     if (focusBoard) {
       answerBoard.focus();

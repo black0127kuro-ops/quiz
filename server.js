@@ -415,7 +415,7 @@ function grantItemToPlayer(room, socketId, itemId) {
   if (!canReceiveItem(p, itemId)) return { ok: false, error: 'use_limit' };
   p.heldItems[itemId] = (p.heldItems[itemId] || 0) + 1;
   const recipient = itemId === 'steal_stealth' ? socketId : null;
-  pushItemFeed(room, `${p.nickname}さんに「${def.name}」を配布しました！`, recipient);
+  pushItemFeed(room, `${p.nickname}さんに「${def.name}」を配りました。`, { recipientId: recipient });
   io.to(socketId).emit('itemGranted', { itemId, itemName: def.name, nickname: p.nickname });
   emitItemInventory(room, socketId);
   emitHostItemState(room);
@@ -453,7 +453,7 @@ function applyHarmToOthers(room, attackerId, itemId, property, value) {
     if (id === attackerId) continue;
     if (victim.shieldStacks > 0) {
       victim.shieldStacks--;
-      pushItemFeed(room, `${victim.nickname}さんのシールドが「${ITEM_BY_ID[itemId].name}」を防いました！（🛡残り${victim.shieldStacks}枚）`);
+      pushItemFeed(room, `${victim.nickname}さんのシールドが「${ITEM_BY_ID[itemId].name}」を防ぎました。残り${victim.shieldStacks}枚です。`);
       emitItemInventory(room, id);
       emitItemAnimation(room, 'shield', id, 'block');
       continue;
@@ -485,13 +485,32 @@ function resetRoomItems(room) {
   }
 }
 
-function pushItemFeed(room, text, recipientId = null) {
+function visibleItemFeed(room, msg) {
+  return !room.showScoreToPlayers && msg.withoutScore ? { ...msg, text: msg.withoutScore } : msg;
+}
+
+function emitItemHistory(room, playerId) {
+  const player = room.players.get(playerId);
+  if (!player?.socketId) return;
+  const history = room.itemFeed.filter(msg => !msg.recipientId || msg.recipientId === playerId);
+  history.push(...(player.privateItemFeed || []));
+  history.sort((a, b) => a.at - b.at);
+  io.to(playerId).emit('itemFeedHistory', history.slice(-20).map(msg => visibleItemFeed(room, msg)));
+}
+
+function pushItemFeed(room, text, { recipientId, withoutScore } = {}) {
   const msg = { id: crypto.randomUUID(), text, at: Date.now(), scope: recipientId ? 'private' : 'public' };
   if (recipientId) msg.recipientId = recipientId;
+  if (withoutScore) msg.withoutScore = withoutScore;
   room.itemFeed.push(msg);
   if (room.itemFeed.length > 40) room.itemFeed.shift();
-  const target = recipientId ? io.to(recipientId).to(room.hostId) : io.to(room.code);
-  target.emit('itemFeed', msg);
+  const target = io.to(recipientId || room.code);
+  if (room.hostId) {
+    io.to(room.hostId).emit('itemFeed', msg);
+    target.except(room.hostId).emit('itemFeed', visibleItemFeed(room, msg));
+  } else {
+    target.emit('itemFeed', visibleItemFeed(room, msg));
+  }
 }
 
 function pushItemFeedPrivate(room, socketId, text) {
@@ -1006,13 +1025,15 @@ function handleCorrect(room) {
     if (ben.bonusQ) {
       bonus += ben.bonusQ;
       emitItemAnimation(room, 'bonusQ', winnerId);
-      pushItemFeed(room, `${p.nickname}さんの問題番号ボーナス +${ben.bonusQ}点！`);
+      pushItemFeed(room, `${p.nickname}さんに問題番号ボーナスの${ben.bonusQ}点を加えました。`, {
+        withoutScore: `${p.nickname}さんが問題番号ボーナスを獲得しました。`
+      });
       delete ben.bonusQ;
     }
     if (ben.lucky3) {
       bonus += 3;
       emitItemAnimation(room, 'lucky3', winnerId);
-      pushItemFeed(room, `${p.nickname}さんのラッキー+3点！`);
+      pushItemFeed(room, `${p.nickname}さんが「ラッキー+3」でボーナスを獲得しました。`);
       delete ben.lucky3;
     }
   }
@@ -1020,14 +1041,18 @@ function handleCorrect(room) {
   if (ben && ben.underdog2x && p) {
     const doubled = total * 2;
     emitItemAnimation(room, 'underdog2x', winnerId);
-    pushItemFeed(room, `${p.nickname}さんの下克上ダブル！ ${total}点→${doubled}点`);
+    pushItemFeed(room, `${p.nickname}さんの「下克上ダブル」で、${total}点が${doubled}点になりました。`, {
+      withoutScore: `${p.nickname}さんの「下克上ダブル」で獲得点が2倍になりました。`
+    });
     total = doubled;
     delete ben.underdog2x;
   }
   if (ben && ben.jackpot && p) {
     const doubled = total * 2;
     emitItemAnimation(room, 'jackpot', winnerId);
-    pushItemFeed(room, `${p.nickname}さんのジャックポット！ ${total}点→${doubled}点`);
+    pushItemFeed(room, `${p.nickname}さんの「ジャックポット」で、${total}点が${doubled}点になりました。`, {
+      withoutScore: `${p.nickname}さんの「ジャックポット」で獲得点が2倍になりました。`
+    });
     total = doubled;
     delete ben.jackpot;
   }
@@ -1077,6 +1102,25 @@ function resolveHostRoom(socket, code) {
   const room = rooms.get(c);
   if (!room || room.hostId !== socket.id) return null;
   ensureRoomTracking(room);
+  return room;
+}
+
+// A host may act on a screen that still predates a buzz or a question change.
+function resolveProgressRoom(socket, snapshot, ack, { allowAnswering = false } = {}) {
+  const room = resolveHostRoom(socket, snapshot.code);
+  if (!room) {
+    ack({ ok: false, error: 'not_host' });
+    return null;
+  }
+  if ((snapshot.qNumber !== undefined && snapshot.qNumber !== room.qNumber) ||
+      (snapshot.currentIndex !== undefined && snapshot.currentIndex !== room.currentIndex)) {
+    ack({ ok: false, error: 'stale_question' });
+    return null;
+  }
+  if (!allowAnswering && room.answeringId) {
+    ack({ ok: false, error: 'busy' });
+    return null;
+  }
   return room;
 }
 
@@ -1263,10 +1307,7 @@ io.on('connection', (socket) => {
     ack({ ok: true, code: room.code, nickname: p.nickname, playerId: id, playerToken: p.token, itemEffects });
     broadcastState(room);
     emitItemInventory(room,id);
-    const history = room.itemFeed.filter(msg => !msg.recipientId || msg.recipientId === id);
-    history.push(...(p.privateItemFeed || []));
-    history.sort((a, b) => a.at - b.at);
-    socket.emit('itemFeedHistory', history.slice(-20));
+    emitItemHistory(room, id);
   });
 
   socket.on('leaveRoom', (_payload, ack) => {
@@ -1279,10 +1320,12 @@ io.on('connection', (socket) => {
   });
 
   // --- 早押し ---
-  socket.on('buzz', () => {
+  socket.on('buzz', snapshot => {
     const { roomCode: code, playerId } = socket.data;
     const room = rooms.get(code);
     if (!room || socket.data.role !== 'player' || !isBuzzOpen(room)) return;
+    if (snapshot?.qNumber !== undefined && snapshot.qNumber !== room.qNumber) return;
+    if (snapshot?.questionStartedAt !== undefined && snapshot.questionStartedAt !== room.questionStartedAt) return;
     if (room.buzzes.some(b => b.socketId === playerId) || room.missed.has(playerId)) return;
 
     // 自動進行カウント中であればキャンセル
@@ -1370,23 +1413,24 @@ io.on('connection', (socket) => {
     if (!room) return;
     const p = room.players.get(socketId);
     if (!p || !Number.isSafeInteger(delta)) return;
-    p.score = Math.max(-99, Math.min(999, (p.score || 0) + delta));
+    // The editor's -99…999 limits apply to a single question, not to total scores.
+    const corrected = p.score + delta;
+    if (!Number.isSafeInteger(corrected)) return;
+    p.score = corrected;
     broadcastState(room);
   });
 
   // --- 出題開始 / 続き / 次の問題 ---
-  socket.on('host:startQuestionAt', ({ code, index, itemsEnabled, enabledIds }, ack) => {
-    const room = resolveHostRoom(socket, code);
-    if (!room) {
-      if (typeof ack === 'function') ack({ ok: false, error: 'not_host' });
-      return;
-    }
+  socket.on('host:startQuestionAt', ({ code, index, qNumber, questionId, itemsEnabled, enabledIds }, ack) => {
+    const room = resolveProgressRoom(socket, { code, qNumber }, ack);
+    if (!room) return;
     const i = Number(index);
     if (!Number.isInteger(i) || i < 0 || i >= room.questions.length) {
       return ack && ack({ ok: false, error: 'out_of_range' });
     }
-    if (room.pendingRevealTimer && room.currentIndex === i) return ack({ ok: true });
     const q = room.questions[i];
+    if (questionId !== undefined && questionId !== q.id) return ack({ ok: false, error: 'stale_question' });
+    if (room.pendingRevealTimer && room.currentIndex === i) return ack({ ok: true });
     if (!q.text.trim()) return ack({ ok: false, error: 'empty_question' });
     const error = AnswerFormats.validateFormat(q);
     if (error) return ack({ ok: false, error: 'invalid_format', message: error });
@@ -1416,20 +1460,20 @@ io.on('connection', (socket) => {
     broadcastState(room);
   });
 
-  socket.on('host:startQuestion', ({ code, itemsEnabled, enabledIds } = {}) => {
-    const room = resolveHostRoom(socket, code);
+  socket.on('host:startQuestion', (snapshot, ack) => {
+    const room = resolveProgressRoom(socket, snapshot, ack);
     if (!room) return;
     if (room.pendingRevealTimer || !room.question.trim()) return;
     if (room.currentIndex >= 0 && AnswerFormats.validateFormat(room.questions[room.currentIndex])) return;
-    updateItemsConfig(room, itemsEnabled, enabledIds);
+    updateItemsConfig(room, snapshot.itemsEnabled, snapshot.enabledIds);
     resetBuzzesAndAnswer(room);
     clearAutoAdvance(room);
     room.revealIndex = 0;
     startQuestionWithTitle(room);
   });
 
-  socket.on('host:resumeQuestion', ({ code } = {}) => {
-    const room = resolveHostRoom(socket, code);
+  socket.on('host:resumeQuestion', (snapshot, ack) => {
+    const room = resolveProgressRoom(socket, snapshot, ack, { allowAnswering: true });
     if (!room || !room.questionStartedAt || room.questionSettled || room.results ||
         room.revealing || room.revealIndex >= room.question.length) return;
     stopAnswerCountdown(room);
@@ -1440,8 +1484,8 @@ io.on('connection', (socket) => {
     startReveal(room);
   });
 
-  socket.on('host:nextQuestion', ({ code } = {}) => {
-    const room = resolveHostRoom(socket, code);
+  socket.on('host:nextQuestion', (snapshot, ack) => {
+    const room = resolveProgressRoom(socket, snapshot, ack);
     if (!room) return;
     clearRevealTimer(room);
     clearPublishedAnswers(room);
@@ -1520,8 +1564,8 @@ io.on('connection', (socket) => {
   });
 
   // 結果発表
-  socket.on('host:showResults', ({ code } = {}) => {
-    const room = resolveHostRoom(socket, code);
+  socket.on('host:showResults', (snapshot, ack) => {
+    const room = resolveProgressRoom(socket, snapshot, ack);
     if (!room) return;
     const players = Array.from(room.players.entries())
       .map(([id, p]) => ({ id, nickname: p.nickname, score: p.score || 0 }))
@@ -1612,32 +1656,20 @@ io.on('connection', (socket) => {
       socket.emit('itemUseResult', {
         ok: true,
         itemId,
-        message: `シールドを1枚スタック（合計${p.shieldStacks}枚）妨害が当たるまで保持`
+        message: `シールドを1枚装備しました。合計${p.shieldStacks}枚です。`
       });
       emitItemInventory(room, playerId);
-      pushItemFeed(room, `${p.nickname}さんがシールドを張った（🛡${p.shieldStacks}枚・妨害を受けるまで有効）`);
+      pushItemFeed(room, `${p.nickname}さんがシールドを装備しました。現在${p.shieldStacks}枚です。`);
       return;
     }
 
     setExclusiveHold(room, playerId, def);
     p.queuedItemId = itemId;
     room.itemQueue.push({ userId: playerId, itemId });
-    socket.emit('itemUseResult', { ok: true, itemId, message: `「${def.name}」をセット！次の問題で発動します` });
+    socket.emit('itemUseResult', { ok: true, itemId, message: `次の問題に「${def.name}」を予約しました。` });
     emitItemInventory(room, playerId);
     if (itemId !== 'steal_stealth') {
-      let msg = `${p.nickname}さんが「${def.name}」を使いました（次の問題で発動）`;
-      if (itemId === 'steal_loud') {
-        msg = `${p.nickname}さんが「堂々1点奪取」を使いました！次の問題で1位から1点もらいます`;
-      } else if (itemId === 'swap_leader') {
-        msg = `${p.nickname}さんが「逆転のカード」をセット！次問開始時に1位と入れ替え（差5点以内）`;
-      } else if (itemId === 'snipe') {
-        msg = `${p.nickname}さんが「スナイプ2点」をセット！次問開始時に直上の順位から2点`;
-      } else if (itemId === 'tax_leader') {
-        msg = `${p.nickname}さんが「トップ課税」をセット！次問開始時に1位から2・3位へ配分`;
-      } else if (itemId === 'underdog2x') {
-        msg = `${p.nickname}さんが「下克上ダブル」をセット！次問正解時に獲得2倍（4位以下）`;
-      }
-      pushItemFeed(room, msg);
+      pushItemFeed(room, `${p.nickname}さんが次の問題に「${def.name}」を予約しました。`);
     }
   });
 
@@ -1647,12 +1679,15 @@ io.on('connection', (socket) => {
     if (!room) return;
     room.showScoreToPlayers = enabled === true;
     broadcastState(room);
+    if (room.itemFeed.some(msg => msg.withoutScore)) {
+      for (const id of room.players.keys()) emitItemHistory(room, id);
+    }
   });
 
   // 解説バナー閉じる
-  socket.on('host:showExplanation', ({ code }, ack) => {
-    const room = resolveHostRoom(socket, code);
-    if (!room) return ack({ ok:false, error:'not_host' });
+  socket.on('host:showExplanation', (snapshot, ack) => {
+    const room = resolveProgressRoom(socket, snapshot, ack);
+    if (!room) return;
     if (!room.activeQuestion || room.results) return ack({ ok:false, error:'no_question' });
     clearRevealTimer(room);
     stopAllQuestionTimers(room);

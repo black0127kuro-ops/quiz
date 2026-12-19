@@ -4,6 +4,7 @@
   const socket = io({ autoConnect: false });
   const motion = window.QuizItemMotion.mount(document.querySelector('[data-item-motion]'));
   const answerBoard = window.QuizAnswerBoard.mount(el('answer-board'));
+  const question = el('question');
   const normalizeCode = value => value.normalize('NFKC').trim();
   let code = normalizeCode(new URLSearchParams(location.search).get('code') || '');
   let state = null;
@@ -158,6 +159,12 @@
     if (s.buzzOpen) return '早押し受付中';
     return s.questionActive ? '出題開始' : '待機中';
   }
+  function displayText(text) {
+    if (question.textContent === text) return;
+    const follow = question.scrollHeight - question.clientHeight - question.scrollTop < 3;
+    question.textContent = text;
+    if (follow) question.scrollTop = question.scrollHeight;
+  }
   function countdown(s) {
     clearInterval(timer);
     const who = s.players.find(p => p.id === s.answeringId);
@@ -183,10 +190,12 @@
     notice(s.hostConnected === false ? '司会の再接続を待っています。' : '');
     el('q-index').textContent = s.questionActive && s.qNumber ? '第' + s.qNumber + '問' : s.qNumber ? '次の問題' : '問題';
     el('phase-label').textContent = phaseName(s);
-    el('question').textContent = s.questionVisible || '';
+    showResults(s.results);
+    displayText(s.questionVisible || '');
     shownCharacters = s.revealIndex || 0;
     el('board-wait').hidden = Boolean(s.questionVisible);
-    el('board-wait').textContent = s.questionSettled ? 'この問題の受付は終了しました。'
+    el('board-wait').textContent = s.buzzes.length && !s.revealIndex && !s.revealing ? '問題文が出る前に早押しがありました。'
+      : s.questionSettled ? 'この問題の受付は終了しました。'
       : s.questionActive ? '問題文を表示します。' : s.qNumber ? '次の出題を待っています。' : '最初の問題を待っています。';
     list('queue', s.buzzes.map((b, i) => {
       const li = row(i + 1, b.nickname, b.time.toFixed(2) + ' 秒');
@@ -200,12 +209,11 @@
     else el('score-list').replaceChildren();
     explanation(s.explanation);
     renderJudgement(s.lastJudgement);
-    showResults(s.results);
     countdown(s);
   });
   socket.on('reveal', ({ char, index }) => {
     if (!joined || !state || index <= shownCharacters) return;
-    el('question').append(document.createTextNode(char));
+    displayText(question.textContent + char);
     shownCharacters = index;
     el('board-wait').hidden = true;
   });

@@ -5,7 +5,7 @@
 const ITEM_CATALOG = [
   {
     id: 'delay5',
-    name: '時の沙時計',
+    name: '時の砂時計',
     emoji: '⏳',
     desc: '次の問題で、ほかの参加者の問題文が5秒遅れて流れ始めます。',
     once: false,

@@ -415,7 +415,10 @@ function grantItemToPlayer(room, socketId, itemId) {
   if (!canReceiveItem(p, itemId)) return { ok: false, error: 'use_limit' };
   p.heldItems[itemId] = (p.heldItems[itemId] || 0) + 1;
   const recipient = itemId === 'steal_stealth' ? socketId : null;
-  pushItemFeed(room, `${p.nickname}さんに「${def.name}」を配りました。`, { recipientId: recipient });
+  pushItemFeed(room, `${def.name} → ${p.nickname}`, {
+    recipientId: recipient,
+    grant: { itemId, playerId: socketId, nickname: p.nickname, question: room.qNumber }
+  });
   io.to(socketId).emit('itemGranted', { itemId, itemName: def.name, nickname: p.nickname });
   emitItemInventory(room, socketId);
   emitHostItemState(room);
@@ -498,8 +501,9 @@ function emitItemHistory(room, playerId) {
   io.to(playerId).emit('itemFeedHistory', history.slice(-20).map(msg => visibleItemFeed(room, msg)));
 }
 
-function pushItemFeed(room, text, { recipientId, withoutScore } = {}) {
+function pushItemFeed(room, text, { recipientId, withoutScore, grant } = {}) {
   const msg = { id: crypto.randomUUID(), text, at: Date.now(), scope: recipientId ? 'private' : 'public' };
+  if (grant) msg.grant = grant;
   if (recipientId) msg.recipientId = recipientId;
   if (withoutScore) msg.withoutScore = withoutScore;
   room.itemFeed.push(msg);
@@ -684,6 +688,10 @@ function recordJudgement(room, judgement) {
 
 function publicState(room, forHost = false) {
   const showScores = forHost || room.showScoreToPlayers;
+  // Reading stops at the buzzer. Once judged, everyone can review the entire prompt.
+  // Never reveal a prepared (unplayed) question when the host opens the final scores.
+  const visibleText = room.questionSettled && room.activeQuestion
+    ? room.activeQuestion.text : room.question.slice(0, room.revealIndex);
   return {
     code: room.code,
     serverNow: Date.now(),
@@ -702,12 +710,12 @@ function publicState(room, forHost = false) {
       connected: !!p.socketId,
       ...(showScores ? { score: p.score } : {})
     })),
-    revealIndex: room.revealIndex,
+    revealIndex: visibleText.length,
     revealSpeed: room.revealSpeed,
     revealing: room.revealing,
     questionStartedAt: room.questionStartedAt,
     questionLength: room.question.length,
-    questionVisible: room.question.slice(0, room.revealIndex),
+    questionVisible: visibleText,
     buzzes: room.buzzes.map(b => ({
       socketId: b.socketId,
       nickname: b.nickname,
@@ -1561,6 +1569,16 @@ io.on('connection', (socket) => {
   socket.on('host:wrong', ({ code, answeringId, answerDeadline } = {}) => {
     const room = resolveHostRoom(socket, code);
     if (room?.answerFormat?.type === 'oral' && isCurrentAnswer(room, answeringId, answerDeadline)) handleIncorrect(room, false);
+  });
+
+  // The host can cue the room once everyone is ready, without starting the question timer.
+  socket.on('host:opening', ({ code } = {}) => {
+    const room = resolveHostRoom(socket, code);
+    if (!room || room.results || room.activeQuestion || room.qNumber) return;
+    const now = Date.now();
+    if (room.openingUntil > now) return;
+    room.openingUntil = now + 2500;
+    io.to(room.code).emit('opening');
   });
 
   // 結果発表

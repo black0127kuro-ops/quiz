@@ -10,35 +10,85 @@
   <link rel="stylesheet" href="/player.css">
   <link rel="stylesheet" href="/item-motion.css">
   <link rel="stylesheet" href="/answer-board.css">
+  <link rel="stylesheet" href="/buzzer-art.css">
+  <link rel="stylesheet" href="/item-log.css">
+  <link rel="stylesheet" href="/reactions.css">
+  <link rel="stylesheet" href="/show.css">
 </head>
-<body class="seat-page">
+<body class="seat-page player-page">
   <a class="seat-skip" href="#seat">回答席へ</a>
   <header class="site-header"><div class="site-header-inner">
-    <span class="brand"><span class="brand-mark" aria-hidden="true"></span>早押しクイズ</span>
+    <span class="brand"><span class="brand-mark" aria-hidden="true"></span><span class="brand-type">早押しクイズ</span></span>
     <nav class="seat-nav" aria-label="部屋のメニュー"><a href="/guide.html" target="_blank" rel="noopener">使い方<span class="seat-sr">（新しいタブ）</span></a><button id="btn-home" type="button">退室</button></nav>
   </div></header>
   <main class="seat-frame" id="seat">
-    <header class="seat-heading"><h1>回答席</h1><div class="room-stamp">部屋番号 <b id="room-code">----</b></div></header>
+    <header class="seat-heading">
+      <h1>回答席</h1>
+      <p class="participant-name"><span id="me-nick"></span><span class="me-score-wrap" hidden><b id="me-score">0</b> 点</span></p>
+      <div class="room-stamp">部屋番号 <b id="room-code">----</b></div>
+    </header>
     <p id="connection" class="connection-note" role="status">部屋に接続しています。</p>
     <div class="seat-grid" id="buzz-row">
       <section class="question-column" aria-label="出題">
         <div id="stage" class="question-board">
+          <div class="lobby-scene" aria-hidden="true">
+            <svg viewBox="0 0 250 210" fill="none" class="lobby-mic">
+              <defs>
+                <linearGradient id="mic-metal">
+                  <stop stop-color="#af621d"/><stop offset=".16" stop-color="#ffd55d"/><stop offset=".36" stop-color="#ffefb8"/><stop offset=".78" stop-color="#ffcd4b"/><stop offset="1" stop-color="#d8891c"/>
+                </linearGradient>
+                <linearGradient id="mic-grille" x2=".8" y2="1">
+                  <stop stop-color="#24376a"/><stop offset="1" stop-color="#111a39"/>
+                </linearGradient>
+                <pattern id="mic-holes" width="4" height="4" patternUnits="userSpaceOnUse">
+                  <circle cx="1.5" cy="1.5" r=".7" fill="#7288c0"/>
+                </pattern>
+              </defs>
+              <ellipse cx="122" cy="190" rx="69" ry="9" fill="#0d1634" opacity=".4"/>
+              <path d="M81 184Q83 169 121 169Q160 169 162 184V188Q121 198 81 188Z" fill="#101c3e" stroke="#111a39" stroke-width="3"/>
+              <ellipse cx="121" cy="181" rx="40" ry="9" fill="url(#mic-metal)"/>
+              <path d="M116 126H126V178Q121 181 116 178Z" fill="url(#mic-metal)" stroke="#15203b" stroke-width="2"/>
+              <path d="M70 73V94A51 51 0 0 0 172 94V73" stroke="#0d1735" stroke-width="16" stroke-linecap="round"/>
+              <path d="M70 73V94A51 51 0 0 0 172 94V73" stroke="url(#mic-metal)" stroke-width="10" stroke-linecap="round"/>
+              <g transform="rotate(12 121 75)">
+                <rect x="80" y="14" width="82" height="116" rx="38" fill="url(#mic-metal)" stroke="#111b38" stroke-width="3"/>
+                <rect x="87" y="22" width="68" height="100" rx="31" fill="url(#mic-grille)"/>
+                <rect x="87" y="22" width="68" height="100" rx="31" fill="url(#mic-holes)"/>
+                <path d="M85 40H157M83 52H159M83 64H159M83 76H159M83 88H159M86 100H156M91 112H150" stroke="url(#mic-metal)" stroke-width="5"/>
+                <rect x="114" y="20" width="14" height="105" fill="url(#mic-metal)"/>
+                <circle cx="121" cy="78" r="13" fill="#17254a" stroke="#f9cf59" stroke-width="2.5"/>
+                <path d="M121 69L124 75L130 78L124 81L121 87L118 81L112 78L118 75Z" fill="#ffe084"/>
+              </g>
+              <g stroke="#142148" stroke-width="3" fill="#ffcf58">
+                <circle cx="70" cy="86" r="8"/><circle cx="172" cy="86" r="8"/>
+              </g>
+              <path d="M65 87L75 85M167 85L177 87" stroke="#7b4c25" stroke-width="2"/>
+              <g class="lobby-rays" stroke="#ffd34f" stroke-width="4" stroke-linecap="round">
+                <path d="M42 47L56 56M35 70L50 72M40 94L50 90M195 47L210 37M198 63L216 60M195 82L210 87"/>
+              </g>
+              <path d="M55 127L59 140L72 144L59 148L55 161L51 148L38 144L51 140ZM198 116L201 124L209 127L201 130L198 138L195 130L187 127L195 124Z" fill="#fff4b1"/>
+            </svg>
+          </div>
+          <p id="lobby-progress" class="lobby-progress" hidden></p>
           <div class="board-top"><span id="q-index">問題</span><span id="phase-label">待機中</span></div>
           <p class="board-wait" id="board-wait" hidden></p>
+          <p id="lobby-note" role="status" hidden></p>
           <div class="seat-question-scroll" id="question-scroll" role="region" aria-label="問題文">
             <div class="text-wrap"><span class="typed" id="typed"></span><span id="caret" class="board-caret" aria-hidden="true" style="display:none"></span></div>
           </div>
           <div class="seat-title-cue" id="title-overlay" aria-hidden="true"></div>
         </div>
-        <div id="answer-banner" class="seat-timer" style="display:none"><span id="who"></span><span><b id="count">10.0</b> 秒</span></div>
-        <div id="auto-banner" class="seat-timer" style="display:none"><span>次の問題まで</span><span><b id="auto-count">30.0</b> 秒</span></div>
+        <section id="lobby-members" class="lobby-members" aria-label="参加者一覧" hidden>
+          <ul id="lobby-list"></ul>
+        </section>
+        <div id="answer-banner" class="seat-timer" hidden><span id="who"></span><span><b id="count">10.0</b> 秒</span></div>
+        <div id="auto-banner" class="seat-timer" hidden><span>次の問題まで</span><span><b id="auto-count">30.0</b> 秒</span></div>
         <p id="judge-note" class="judge-note" role="status" hidden></p>
         <section id="explanation-banner" class="seat-explanation"><h2>正解と解説</h2><p id="exp-answer"></p><p id="exp-text"></p></section>
       </section>
       <section class="button-column" aria-labelledby="buzz-status">
-        <p class="participant-name"><span id="me-nick"></span><span class="me-score-wrap" hidden> · <b id="me-score">0</b> 点</span></p>
         <h2 id="buzz-status" role="status" tabindex="-1">接続中</h2>
-        <div class="seat-hardware"><button id="buzz" class="buzz buzz--default" aria-label="早押し" type="button" disabled>押</button></div>
+        <div class="seat-hardware"><button id="buzz" class="buzz buzz--default" aria-label="早押し" type="button" disabled></button></div>
         <div data-item-motion role="status" aria-atomic="true" hidden></div>
         <p id="buzz-instruction">問題文が流れると押せます。</p>
         <small class="shortcut-hint"><kbd>Space</kbd> でも早押しできます</small>
@@ -51,7 +101,7 @@
       <section class="seat-list" id="scoreboard" hidden><h2>得点</h2><ol id="score-list"></ol></section>
     </div>
     <section id="items-panel" class="seat-tools" style="display:none">
-      <h2>お助けアイテム</h2><div id="items-grid" class="items-grid"><div data-item-motion="hand" hidden></div></div>
+      <h2>お助けアイテム</h2><p class="item-timing">予約したアイテムは次の問題で発動します。シールドはすぐに装備できます。</p><div id="items-grid" class="items-grid"><div data-item-motion="hand" hidden></div></div>
       <p id="item-queue-hint" class="item-queue-hint"></p><p id="item-message" role="status"></p>
     </section>
     <details class="seat-fold" id="item-feed-panel" hidden><summary>部屋のお知らせ</summary><div class="item-feed-list" id="item-feed-list"></div></details>
@@ -73,6 +123,11 @@
   <script src="/items-catalog.js"></script><script src="/item-art.js"></script><script src="/item-motion.js"></script>
   <script src="/answer-board.js"></script>
   <script src="/buzzer-art.js"></script>
+  <script src="/buzzer-press.js"></script>
+  <script src="/item-log.js"></script>
+  <script src="/reactions.js"></script>
+  <script src="/show-art.js"></script>
+  <script src="/show.js"></script>
   <script src="/player.js"></script>
 </body>
 </html>

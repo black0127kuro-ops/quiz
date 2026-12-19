@@ -10,7 +10,7 @@
 </head>
 <body class="compact-ui terms-page">
   <header class="site-header"><div class="site-header-inner">
-    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>早押しクイズ</a>
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span class="brand-type">早押しクイズ</span></a>
     <a class="reading-back" href="/">トップへ</a>
   </div></header>
 
@@ -56,6 +56,7 @@
       <h2>4. データの取り扱い</h2>
       <ul class="guide-list">
         <li><strong>クイズの進行データ</strong>（部屋・出題・早押し・スコアなど）は、セッション中にサーバー上のメモリで処理されます。主催者が部屋を閉じた場合、または切断後60秒以内に再接続しなかった場合に部屋を削除します。</li>
+        <li><strong>早押しチャレンジの自己ベスト</strong>は、そのブラウザ内だけに保存します。</li>
         <li><strong>問題セットの保存</strong>は、主催者のブラウザ内（localStorage）のみに行われます。サーバーに問題文を永続保存する機能は提供しません。</li>
         <li><strong>効果音の「マイ音源」</strong>は、主催者のブラウザ内にのみ保存され、サーバーには送信されません。</li>
         <li><strong>箇所指摘に使う画像</strong>は、問題と一緒にサーバーへ送信され、部屋のメモリ上で処理されます。出題中は参加者と観覧者の端末にも配信されます。問題セットを保存したブラウザや、書き出したファイルにも画像が含まれます。</li>

@@ -4,6 +4,32 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { startRoomServer, request, until } = require('./room-helper');
 
+test('only a played, settled question shows its full prompt after a very early buzz', async t => {
+  const connect = await startRoomServer(t);
+  const host = await connect(), player = await connect(), audience = await connect();
+  const { code } = await request(host, 'createRoom');
+  const { playerId } = await request(player, 'joinRoom', { code, nickname: '解答者' });
+  await request(audience, 'watchRoom', { code });
+  const text = '早押しで表示が止まっても、判定後にこの問題文の最後まで読めますか？';
+  await request(host, 'host:setQuestions', { code, questions: [{ text }, { text: '次の問題は未出題' }] });
+  await request(host, 'host:startQuestionAt', { code, index: 0 });
+  await until(() => player.state.buzzOpen);
+  player.emit('buzz');
+  await until(() => audience.state.answeringId === playerId);
+  assert.ok(audience.state.questionVisible.length < text.length);
+  host.emit('host:correct', { code });
+  for (const client of [host, player, audience]) {
+    await until(() => client.state.questionSettled);
+    assert.equal(client.state.questionVisible, text);
+    assert.equal(client.state.revealIndex, text.length);
+  }
+  host.emit('host:nextQuestion', { code });
+  await until(() => !audience.state.questionActive);
+  host.emit('host:showResults', { code });
+  await until(() => audience.state.results);
+  assert.equal(audience.state.questionVisible, '');
+});
+
 test('score corrections increment cumulative scores outside one-question point limits', async t => {
   const connect = await startRoomServer(t);
   const host = await connect(), player = await connect();
@@ -141,4 +167,25 @@ test('resuming clears the previous queue and verdict, and rejoining restores the
   await request(host, 'host:replayQuiz', { code });
   await until(() => newDisplay.state.qNumber === 0);
   assert.equal(newDisplay.state.lastJudgement, null);
+});
+
+test('only the host can cue a single opening before play, without starting the clock', async t => {
+  const connect = await startRoomServer(t);
+  const host = await connect(), player = await connect(), screen = await connect();
+  const { code } = await request(host, 'createRoom');
+  await request(player, 'joinRoom', { code, nickname: 'アオ' });
+  await request(screen, 'watchRoom', { code });
+  const counts = [0, 0, 0];
+  [host, player, screen].forEach((client, i) => client.on('opening', () => counts[i]++));
+  player.emit('host:opening', { code });
+  await request(host, 'host:setQuestions', { code, questions: [{ text: '最初の問題' }] });
+  assert.deepEqual(counts, [0, 0, 0]);
+  host.emit('host:opening', { code });
+  host.emit('host:opening', { code });
+  await until(() => counts.every(n => n > 0));
+  assert.equal(screen.state.questionActive, false);
+  assert.equal(screen.state.buzzOpen, false);
+  await request(host, 'host:startQuestionAt', { code, index: 0 });
+  await until(() => screen.state.buzzOpen);
+  assert.deepEqual(counts, [1, 1, 1]);
 });

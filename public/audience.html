@@ -4,45 +4,125 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>会場投影｜早押しクイズ</title>
   <link rel="icon" href="/signal.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/player.css">
+  <link rel="stylesheet" href="/theme.css">
   <link rel="stylesheet" href="/item-motion.css">
   <link rel="stylesheet" href="/answer-board.css">
+  <link rel="stylesheet" href="/reactions.css">
+  <link rel="stylesheet" href="/audience.css">
+  <link rel="stylesheet" href="/show.css">
 </head>
-<body class="seat-page audience-page">
+<body class="seat-page audience-page" data-view="entry">
   <header class="site-header"><div class="site-header-inner">
-    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>早押しクイズ</a>
-    <div class="seat-nav"><div class="room-stamp" id="aud-room" hidden>部屋番号 <b id="room-code"></b></div><button type="button" id="fullscreen" hidden>全画面表示</button></div>
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span class="brand-type">早押しクイズ</span></a>
+    <div class="seat-nav">
+      <div class="room-stamp" id="aud-room" hidden>部屋番号 <b id="room-code"></b></div>
+      <button type="button" id="fullscreen" hidden>
+        <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6M9 21H3v-6"/></svg>
+        <span>全画面表示</span>
+      </button>
+    </div>
   </div></header>
   <main class="seat-frame">
-    <header class="seat-heading"><h1>会場投影</h1></header>
-    <p class="connection-note" id="connection" role="status"></p>
-    <form class="aud-entry" id="watch-form" hidden>
-      <label for="room-input">部屋番号（4桁）</label>
-      <div><input id="room-input" name="code" type="text" inputmode="numeric" autocomplete="off" aria-describedby="connection" required><button class="btn" type="submit">投影する</button></div>
-    </form>
+    <section id="welcome" class="welcome">
+      <div class="welcome-visual" aria-hidden="true">
+        <svg class="studio-buzzer" viewBox="0 0 400 310">
+          <defs>
+            <linearGradient id="base" x2="1" y2="0">
+              <stop stop-color="#26325c"/><stop offset=".17" stop-color="#47537e"/><stop offset=".56" stop-color="#202e5e"/><stop offset="1" stop-color="#0c1231"/>
+            </linearGradient>
+            <linearGradient id="metal" x2=".18" y2="1">
+              <stop stop-color="#f5f9ff"/><stop offset=".48" stop-color="#b4c2ee"/><stop offset="1" stop-color="#879ada"/>
+            </linearGradient>
+            <radialGradient id="red" cx=".34" cy=".1" r=".81">
+              <stop stop-color="#ffaca2"/><stop offset=".4" stop-color="#ff604c"/><stop offset=".72" stop-color="#ef402a"/><stop offset=".94" stop-color="#ca261f"/><stop offset="1" stop-color="#a51924"/>
+            </radialGradient>
+          </defs>
+          <ellipse cx="200" cy="244" rx="180" ry="43" fill="#172c9680"/>
+          <ellipse cx="200" cy="242" rx="136" ry="32" fill="#0a123d" opacity=".55"/>
+          <path d="M63 174v43c0 69 274 69 274 0v-43Z" fill="url(#base)" stroke="#0c1431" stroke-width="5"/>
+          <path d="M66 205c13 63 257 63 268 0" stroke="#101a42" stroke-width="6" fill="none"/>
+          <path d="M86 226q17 10 44 15m9 2 9 2" stroke="#ffd34f" stroke-width="5" fill="none" stroke-linecap="round"/>
+          <ellipse cx="200" cy="174" rx="137" ry="53" fill="url(#metal)" stroke="#101938" stroke-width="5"/>
+          <ellipse cx="200" cy="174" rx="118" ry="40" fill="#142042"/>
+          <ellipse cx="200" cy="174" rx="109" ry="35" fill="#070e27"/>
+          <g class="buzzer-cap">
+            <path d="M98 168c0-68 49-103 102-103s102 35 102 103c0 48-204 48-204 0Z" fill="url(#red)" stroke="#121936" stroke-width="5"/>
+            <path d="M121 128q15-33 52-43" fill="none" stroke="#fff3dd" stroke-width="8" stroke-linecap="round"/>
+            <path d="M283 146q2 9 0 15c-7 24-107 31-144 17" fill="none" stroke="#861834" stroke-opacity=".43" stroke-width="6" stroke-linecap="round"/>
+          </g>
+          <g class="signal-lines" fill="#ffd34f">
+            <path d="m95 84-36-25 5 21-26-6 38 30-7-19Zm205-4 21-39 4 20 28-18-23 39-3-18Z"/>
+            <path d="m189 42-7-33 13-1v34m12-1 6-24 10 4-11 22"/>
+          </g>
+          <path fill="#fff" d="m64 116 4 13 12 4-12 4-4 13-4-13-12-4 12-4Zm260-13 6 18 18 6-18 6-6 18-6-18-18-6 18-6ZM130 32l4 10 10 4-10 3-4 11-4-11-10-3 10-4Z"/>
+        </svg>
+      </div>
+      <div class="welcome-copy">
+        <h1>会場に投影する</h1>
+        <p class="connection-note" id="connection" role="status"></p>
+        <form class="aud-entry" id="watch-form" hidden>
+          <label for="room-input">部屋番号 <small>数字4桁</small></label>
+          <input id="room-input" name="code" type="text" inputmode="numeric" autocomplete="off" aria-describedby="connection" required placeholder="0000">
+          <button class="btn" type="submit">投影を始める<span aria-hidden="true">→</span></button>
+        </form>
+        <div id="lobby" hidden>
+          <h2>部屋番号</h2><strong id="join-code"></strong>
+          <p>参加は <b id="site-address"></b> から</p>
+        </div>
+      </div>
+    </section>
+    <p class="connection-note" id="live-notice" role="status" hidden></p>
     <div id="broadcast" hidden>
       <div class="aud-grid">
         <section class="question-column" aria-label="問題と回答">
-          <div class="question-board aud-board"><div class="board-top"><span id="q-index">問題</span><span id="phase-label"></span></div>
+          <div class="question-board aud-board">
+            <div class="board-top"><span id="q-index">問題</span><span id="phase-label"></span></div>
             <p id="board-wait" class="board-wait">最初の問題を待っています。</p><div id="question" class="aud-question" role="region" aria-label="問題文" tabindex="0"></div>
           </div>
           <section id="answer-board" class="answer-board" hidden></section>
-          <div id="explanation" class="seat-explanation"><h2>正解と解説</h2><p id="exp-answer"></p><p id="exp-text"></p></div>
+          <div id="explanation" class="seat-explanation" hidden><h2>正解と解説</h2><p id="exp-answer"></p><p id="exp-text"></p></div>
         </section>
         <div class="aud-status">
           <p class="seat-timer" id="aud-answer" hidden><span id="aud-who"></span><span><b id="aud-timer"></b> 秒</span></p>
           <p id="judge-note" class="judge-note" role="status" hidden></p>
           <div data-item-motion role="status" aria-atomic="true" hidden></div>
         </div>
-        <aside class="aud-ledger"><section class="seat-list"><h2>早押し順 <small>先着5人</small></h2><ol id="queue"></ol></section>
+        <aside class="aud-ledger">
+          <section class="seat-list" id="attendees" hidden><h2>参加者<small id="aud-count"></small></h2><ol id="attendee-list"></ol></section>
+          <section class="seat-list" id="buzz-order"><h2>早押し順 <small>先着5人</small></h2><ol id="queue"></ol></section>
           <section class="seat-list" id="scores" hidden><h2>得点</h2><ol id="score-list"></ol></section></aside>
       </div>
     </div>
-    <section class="aud-results" id="final-results" hidden><h2>結果発表</h2><ol class="seat-results" id="podium"></ol></section>
+    <section class="aud-results" id="final-results" hidden>
+      <div class="winner">
+        <svg viewBox="0 0 320 220" class="trophy" aria-hidden="true">
+          <g fill="none" stroke="#ffd34f" stroke-width="12" stroke-linejoin="round">
+            <path d="M115 42H59q2 61 70 68M205 42h56q-2 61-70 68"/>
+          </g>
+          <path d="M138 119q26 45-9 57h62q-35-12-9-57" fill="#e59525"/>
+          <path d="M100 27h120c0 53-9 110-60 110s-60-57-60-110Z" fill="#ffd34f"/>
+          <path d="M198 33c-2 41-4 92-48 103 55 5 67-48 70-103" fill="#f2a22a"/>
+          <path d="M114 46q1 23 7 37" fill="none" stroke="#fff3ba" stroke-linecap="round" stroke-width="8"/>
+          <rect x="92" y="20" width="136" height="15" rx="7" fill="#ffe882"/>
+          <path d="M160 47l8 17 19 3-14 14 3 19-16-9-16 9 3-19-14-14 19-3Z" fill="#ca6b14"/>
+          <path d="M119 173h82l10 25H109Z" fill="#101a3c"/>
+          <path d="M108 196h104v8H108zM135 178h50v11h-50z" fill="#ffd34f"/>
+          <path d="M43 118q9 33 49 55-7-35-49-55m234 0q-9 33-49 55 7-35 49-55M65 169q10 17 35 16-14-18-35-16m190 0q-10 17-35 16 14-18 35-16" fill="#ffdb6e"/>
+          <path d="m40 50 5 14 14 5-14 5-5 14-5-14-14-5 14-5Zm231 39 5 14 14 5-14 5-5 14-5-14-14-5 14-5Z" fill="#fff"/>
+        </svg>
+        <h2>結果発表</h2>
+        <div id="winner-line"></div>
+      </div>
+      <ol class="seat-results" id="podium"></ol>
+    </section>
   </main>
+  <div id="reaction-layer" class="reaction-layer" aria-hidden="true"></div>
   <script src="/socket.io/socket.io.js"></script>
   <script src="/items-catalog.js"></script><script src="/item-art.js"></script><script src="/item-motion.js"></script>
   <script src="/answer-board.js"></script>
+  <script src="/reactions.js"></script>
+  <script src="/show-art.js"></script>
+  <script src="/show.js"></script>
   <script src="/audience.js"></script>
 </body>
 </html>

@@ -1,9 +1,8 @@
 /**
- * 効果音モジュール v4 (B 方式: 主催者ブラウザのみ・参加者は無音)
+ * 司会の端末のみで再生。保存済みのモードと音源は引き継ぐ。
  *
- * - 各効果音 (deden / correct / wrong / buzz) ごとに以下のモードを選択可:
- *     - 'off'   : 無音 (デフォルト)
- *     - 'synth' : 内蔵 Web Audio 合成音 (このアプリ内で波形を生成)
+ *     - 'off'   : 無音
+ *     - 'synth' : 内蔵音（専用に合成した WAV。未取得時や拍手はその場で合成）
  *     - 'local' : 主催者がローカルから読み込んだ音源ファイル
  *                 → IndexedDB にこのブラウザ内だけで保存される。
  *                   サーバには送信されない。
@@ -21,12 +20,12 @@
       if (!Ctor) return null;
       ctx = new Ctor();
     }
-    if (ctx.state === 'suspended') ctx.resume();
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     return ctx;
   }
 
-  function bell({ freq, start = 0, gain = 0.35, duration = 0.9 }) {
-    const ac = ensureCtx(); if (!ac) return;
+  function bell(output, { freq, start = 0, gain = 0.35, duration = 0.9 }) {
+    const ac = output.context;
     const t0 = ac.currentTime + start;
     const partials = [
       { mul: 1.0, gain: 1.0,  decayAt: duration * 1.0 },
@@ -42,7 +41,7 @@
       g.gain.setValueAtTime(0.0001, t0);
       g.gain.exponentialRampToValueAtTime(Math.max(0.0001, gain * p.gain), t0 + 0.005);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + p.decayAt);
-      o.connect(g).connect(ac.destination);
+      o.connect(g).connect(output);
       o.start(t0);
       o.stop(t0 + p.decayAt + 0.05);
     });
@@ -53,12 +52,12 @@
     ag.gain.setValueAtTime(0.0001, t0);
     ag.gain.exponentialRampToValueAtTime(0.18 * gain, t0 + 0.003);
     ag.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.05);
-    a.connect(ag).connect(ac.destination);
+    a.connect(ag).connect(output);
     a.start(t0); a.stop(t0 + 0.08);
   }
 
-  function hitBrass({ start, duration, basePitch, accent }) {
-    const ac = ensureCtx(); if (!ac) return;
+  function hitBrass(output, { start, duration, basePitch, accent }) {
+    const ac = output.context;
     const t0 = ac.currentTime + start;
     [1, 2, 3, 4].forEach((mul, i) => {
       const o = ac.createOscillator();
@@ -74,7 +73,7 @@
       g.gain.setValueAtTime(0.0001, t0);
       g.gain.exponentialRampToValueAtTime(baseGain, t0 + 0.008);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
-      o.connect(lp).connect(g).connect(ac.destination);
+      o.connect(lp).connect(g).connect(output);
       o.start(t0); o.stop(t0 + duration + 0.05);
     });
     {
@@ -86,7 +85,7 @@
       g.gain.setValueAtTime(0.0001, t0);
       g.gain.exponentialRampToValueAtTime(0.45 * accent, t0 + 0.005);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
-      o.connect(g).connect(ac.destination);
+      o.connect(g).connect(output);
       o.start(t0); o.stop(t0 + duration + 0.05);
     }
     {
@@ -100,26 +99,30 @@
       g.gain.setValueAtTime(0.0001, t0);
       g.gain.exponentialRampToValueAtTime(0.18 * accent, t0 + 0.003);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.08);
-      src.connect(filter).connect(g).connect(ac.destination);
+      src.connect(filter).connect(g).connect(output);
       src.start(t0); src.stop(t0 + 0.10);
     }
   }
 
   const SYNTH = {
-    deden() {
-      ensureCtx();
-      hitBrass({ start: 0.00, duration: 0.20, basePitch: 110, accent: 0.7 });
-      hitBrass({ start: 0.22, duration: 0.55, basePitch: 130.81, accent: 1.0 });
+    opening(output) {
+      [587, 740, 880, 1175].forEach((freq, i) => bell(output, { freq, start: i * 0.13, gain: 0.25 }));
     },
-    correct() {
-      ensureCtx();
-      bell({ freq: 739.99, start: 0.00, gain: 0.45, duration: 0.32 });
-      bell({ freq: 587.33, start: 0.22, gain: 0.45, duration: 0.42 });
-      bell({ freq: 739.99, start: 0.55, gain: 0.45, duration: 0.32 });
-      bell({ freq: 587.33, start: 0.78, gain: 0.55, duration: 1.20 });
+    item(output) {
+      [988, 1480, 1976].forEach((freq, i) => bell(output, { freq, start: i * 0.1, gain: 0.22 }));
     },
-    wrong() {
-      const ac = ensureCtx(); if (!ac) return;
+    deden(output) {
+      hitBrass(output, { start: 0.00, duration: 0.20, basePitch: 110, accent: 0.7 });
+      hitBrass(output, { start: 0.22, duration: 0.55, basePitch: 130.81, accent: 1.0 });
+    },
+    correct(output) {
+      bell(output, { freq: 739.99, start: 0.00, gain: 0.45, duration: 0.32 });
+      bell(output, { freq: 587.33, start: 0.22, gain: 0.45, duration: 0.42 });
+      bell(output, { freq: 739.99, start: 0.55, gain: 0.45, duration: 0.32 });
+      bell(output, { freq: 587.33, start: 0.78, gain: 0.55, duration: 1.20 });
+    },
+    wrong(output) {
+      const ac = output.context;
       const t0 = ac.currentTime;
       const pulses = [
         { start: 0.00, duration: 0.10, gain: 0.30 },
@@ -140,7 +143,7 @@
           g.gain.exponentialRampToValueAtTime(p.gain * (i === 0 ? 1 : 0.7), start + 0.006);
           g.gain.setValueAtTime(p.gain * (i === 0 ? 1 : 0.7), start + p.duration - 0.06);
           g.gain.exponentialRampToValueAtTime(0.0001, start + p.duration);
-          o.connect(lp).connect(g).connect(ac.destination);
+          o.connect(lp).connect(g).connect(output);
           o.start(start); o.stop(start + p.duration + 0.03);
         });
         const sub = ac.createOscillator();
@@ -150,14 +153,14 @@
         sg.gain.setValueAtTime(0.0001, start);
         sg.gain.exponentialRampToValueAtTime(p.gain * 0.6, start + 0.006);
         sg.gain.exponentialRampToValueAtTime(0.0001, start + p.duration);
-        sub.connect(sg).connect(ac.destination);
+        sub.connect(sg).connect(output);
         sub.start(start); sub.stop(start + p.duration + 0.03);
       });
     },
-    buzz() {
-      const ac = ensureCtx(); if (!ac) return;
+    buzz(output) {
+      const ac = output.context;
       const t0 = ac.currentTime;
-      bell({ freq: 1318.51, start: 0.00, gain: 0.55, duration: 0.18 });
+      bell(output, { freq: 1318.51, start: 0.00, gain: 0.55, duration: 0.18 });
       const length = Math.floor(ac.sampleRate * 0.012);
       const buf = ac.createBuffer(1, length, ac.sampleRate);
       const data = buf.getChannelData(0);
@@ -168,12 +171,12 @@
       g.gain.setValueAtTime(0.0001, t0);
       g.gain.exponentialRampToValueAtTime(0.30, t0 + 0.002);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.012);
-      src.connect(filter).connect(g).connect(ac.destination);
+      src.connect(filter).connect(g).connect(output);
       src.start(t0); src.stop(t0 + 0.02);
     },
     /** 1 tick: 短い高音ビープ（時計刻み風） */
-    countdown() {
-      const ac = ensureCtx(); if (!ac) return;
+    countdown(output) {
+      const ac = output.context;
       const t0 = ac.currentTime;
       const o = ac.createOscillator();
       const g = ac.createGain();
@@ -182,12 +185,12 @@
       g.gain.setValueAtTime(0.0001, t0);
       g.gain.exponentialRampToValueAtTime(0.22, t0 + 0.005);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.10);
-      o.connect(g).connect(ac.destination);
+      o.connect(g).connect(output);
       o.start(t0); o.stop(t0 + 0.12);
     },
     /** カウントダウン終了アラーム（長めのピー） */
-    countdownEnd() {
-      const ac = ensureCtx(); if (!ac) return;
+    countdownEnd(output) {
+      const ac = output.context;
       const t0 = ac.currentTime;
       const o = ac.createOscillator();
       const g = ac.createGain();
@@ -197,7 +200,7 @@
       g.gain.exponentialRampToValueAtTime(0.28, t0 + 0.02);
       g.gain.setValueAtTime(0.28, t0 + 0.7);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.95);
-      o.connect(g).connect(ac.destination);
+      o.connect(g).connect(output);
       o.start(t0); o.stop(t0 + 1.0);
       // 倍音
       const o2 = ac.createOscillator();
@@ -207,13 +210,13 @@
       g2.gain.setValueAtTime(0.0001, t0);
       g2.gain.exponentialRampToValueAtTime(0.10, t0 + 0.02);
       g2.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.95);
-      o2.connect(g2).connect(ac.destination);
+      o2.connect(g2).connect(output);
       o2.start(t0); o2.stop(t0 + 1.0);
     },
     /** 結果発表「溜め」: スネアドラムロール風（短いノイズ連打） */
-    resultsBuildup() {
+    resultsBuildup(output) {
       // 単発呼び出し: 1 ティックの「ダ！」
-      const ac = ensureCtx(); if (!ac) return;
+      const ac = output.context;
       const t0 = ac.currentTime;
       const length = Math.floor(ac.sampleRate * 0.04);
       const buf = ac.createBuffer(1, length, ac.sampleRate);
@@ -226,12 +229,12 @@
       g.gain.setValueAtTime(0.0001, t0);
       g.gain.exponentialRampToValueAtTime(0.30, t0 + 0.005);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.04);
-      src.connect(filter).connect(g).connect(ac.destination);
+      src.connect(filter).connect(g).connect(output);
       src.start(t0); src.stop(t0 + 0.05);
     },
     /** 結果発表「発表」: ファンファーレ（ブラス上行） */
-    resultsReveal() {
-      const ac = ensureCtx(); if (!ac) return;
+    resultsReveal(output) {
+      const ac = output.context;
       const t0 = ac.currentTime;
       // C-E-G-C 上行 + 高音シンバル風ノイズ
       const notes = [
@@ -255,7 +258,7 @@
           g.gain.exponentialRampToValueAtTime(baseGain, start + 0.01);
           g.gain.setValueAtTime(baseGain, start + Math.max(0.01, n.d - 0.08));
           g.gain.exponentialRampToValueAtTime(0.0001, start + n.d);
-          o.connect(lp).connect(g).connect(ac.destination);
+          o.connect(lp).connect(g).connect(output);
           o.start(start); o.stop(start + n.d + 0.05);
         });
       });
@@ -272,12 +275,12 @@
       g.gain.setValueAtTime(0.0001, cymStart);
       g.gain.exponentialRampToValueAtTime(0.18, cymStart + 0.005);
       g.gain.exponentialRampToValueAtTime(0.0001, cymStart + cymLen);
-      src.connect(f).connect(g).connect(ac.destination);
+      src.connect(f).connect(g).connect(output);
       src.start(cymStart); src.stop(cymStart + cymLen);
     },
     /** 結果発表「お祝い」: 拍手・歓声風（フィルタードノイズに揺らぎ） */
-    resultsApplause() {
-      const ac = ensureCtx(); if (!ac) return;
+    resultsApplause(output) {
+      const ac = output.context;
       const t0 = ac.currentTime;
       const dur = 2.5;
       // ベース: 大きなノイズ層（観客のざわめき）
@@ -297,7 +300,7 @@
       g.gain.exponentialRampToValueAtTime(0.22, t0 + 0.08);
       g.gain.setValueAtTime(0.22, t0 + dur - 0.5);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-      src.connect(bp).connect(g).connect(ac.destination);
+      src.connect(bp).connect(g).connect(output);
       src.start(t0); src.stop(t0 + dur + 0.05);
 
       // 重ね: 個別のクラップを乱発（鋭い短いノイズバースト）
@@ -315,17 +318,35 @@
         cg.gain.setValueAtTime(0.0001, cs);
         cg.gain.exponentialRampToValueAtTime(peakGain, cs + 0.003);
         cg.gain.exponentialRampToValueAtTime(0.0001, cs + cl);
-        cs2.connect(cf).connect(cg).connect(ac.destination);
+        cs2.connect(cf).connect(cg).connect(output);
         cs2.start(cs); cs2.stop(cs + cl + 0.02);
       }
     }
   };
 
+  const BUILTIN = {
+    opening: '01-opening', deden: '02-question', buzz: '03-buzz',
+    correct: '04-correct', wrong: '05-wrong', item: '06-item',
+    countdown: '07-countdown', countdownEnd: '07-countdown',
+    resultsBuildup: '08-roll', resultsReveal: '09-winner'
+  };
+  const KEYS = [...Object.keys(BUILTIN), 'resultsApplause'];
+  const buffers = new Map();
+  const urlFor = name => '/se/' + name + '.wav';
+
+  // 司会の最初の操作の前にデコードする。再生時に通信を待たせない。
+  async function preload() {
+    const Decoder = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!Decoder) return;
+    const decoder = new Decoder(2, 1, 48000);
+    await Promise.allSettled([...new Set(Object.values(BUILTIN))].map(async name => {
+      const response = await fetch(urlFor(name));
+      if (response.ok) buffers.set(name, await decoder.decodeAudioData(await response.arrayBuffer()));
+    }));
+  }
+  preload().catch(() => {});
+
   // ============== IndexedDB（マイ音源ファイル保存） =====================
-  const KEYS = ['deden', 'correct', 'wrong', 'buzz', 'countdown', 'countdownEnd', 'resultsBuildup', 'resultsReveal', 'resultsApplause'];
-  // 主効果音はデフォルトオフ、カウントダウン2種と結果系3種は合成音をデフォルトに
-  const DEFAULT_OFF = ['deden', 'correct', 'wrong', 'buzz'];
-  const DEFAULT_SYNTH = ['countdown', 'countdownEnd', 'resultsBuildup', 'resultsReveal', 'resultsApplause'];
   const DB_NAME = 'quiz-buzzer-sounds';
   const STORE = 'files';
   const META_LS_KEY = 'quiz-buzzer-sound-modes';
@@ -388,8 +409,8 @@
 
   const modes = loadModes();
   const names = loadNames();
-  DEFAULT_OFF.forEach(k => { if (!modes[k]) modes[k] = 'off'; });
-  DEFAULT_SYNTH.forEach(k => { if (!modes[k]) modes[k] = 'synth'; });
+  const muted = Object.keys(modes).length && Object.values(modes).every(mode => mode === 'off');
+  KEYS.forEach(k => { if (!modes[k]) modes[k] = muted ? 'off' : 'synth'; });
 
   // 再生用 cached HTMLAudioElement
   const localCache = new Map(); // key -> { url, audio, name }
@@ -420,30 +441,80 @@
   }
   init().catch(() => {});
 
-  // ============== 公開 API =============================================
-  function play(key) {
-    const mode = modes[key] || 'off';
-    if (mode === 'off') return;
-    if (mode === 'synth') {
-      const fn = SYNTH[key]; if (fn) fn();
+  // 同じ合図を重ねず、タイマーの中断や結果画面の終了で止められるようにする。
+  const active = new Map();
+  function stop(key) {
+    active.get(key)?.();
+    active.delete(key);
+  }
+
+  function playBuiltin(key, offset = 0, channel = key, onended) {
+    const ac = ensureCtx();
+    if (!ac || (ac.state === 'suspended' && navigator.userActivation?.isActive === false)) {
+      onended?.();
       return;
     }
-    if (mode === 'local') {
-      const entry = localCache.get(key);
-      if (!entry) return;
-      try {
-        entry.audio.loop = false; // 単発再生に戻す（カウントダウンループ後の状態を上書き）
-        entry.audio.pause();
-        entry.audio.currentTime = 0;
-        const p = entry.audio.play();
-        if (p && p.catch) p.catch(() => {});
-      } catch (_) {}
+    const buffer = buffers.get(BUILTIN[key]);
+    if (buffer) {
+      const source = ac.createBufferSource();
+      source.buffer = buffer;
+      source.connect(ac.destination);
+      // 07-countdown は 3 秒のカウントと、時間切れの合図を分けて再生。
+      const start = key === 'countdownEnd' ? 3 : offset;
+      const end = key === 'countdown' ? 3 : buffer.duration;
+      if (end <= start) return;
+      source.start(0, start, end - start);
+      const cancel = () => source.stop();
+      active.set(channel, cancel);
+      source.onended = () => {
+        if (active.get(channel) !== cancel) return;
+        active.delete(channel);
+        onended?.();
+      };
+      return;
     }
+    // WAV が読み込めなかったときは後から再生せず、その場で合成する。
+    const output = ac.createGain();
+    output.connect(ac.destination);
+    const tick = () => SYNTH[key](output);
+    tick();
+    const interval = key === 'resultsBuildup' ? 60 : key === 'countdown' ? 1000 : 0;
+    const duration = key === 'countdown' ? (3 - offset) * 1000 : key === 'resultsBuildup' ? 2300 : 2600;
+    const timer = setTimeout(() => {
+      stop(channel);
+      onended?.();
+    }, duration);
+    const loop = interval ? setInterval(tick, interval) : null;
+    active.set(channel, () => {
+      clearTimeout(timer);
+      clearInterval(loop);
+      output.disconnect();
+    });
+  }
+
+  function play(key, offset = 0) {
+    stop(key);
+    if (modes[key] === 'synth') {
+      playBuiltin(key, offset);
+    } else if (modes[key] === 'local') {
+      const audio = localCache.get(key)?.audio;
+      if (!audio) return;
+      audio.loop = key === 'countdown' || key === 'resultsBuildup';
+      audio.currentTime = 0;
+      audio.play().catch(() => {});
+      active.set(key, () => { audio.pause(); audio.loop = false; audio.currentTime = 0; });
+    }
+  }
+
+  function stopAll() {
+    stopCountdown();
+    for (const key of active.keys()) stop(key);
   }
 
   async function setMode(key, mode) {
     if (!KEYS.includes(key)) return;
     saveModes({ ...modes, [key]: mode });
+    stop(key);
     modes[key] = mode;
     if (mode === 'local' && !localCache.has(key)) {
       await loadLocalToCache(key);
@@ -468,6 +539,7 @@
       URL.revokeObjectURL(url);
     }
     await saveFile(key, file);
+    stop(key);
     names[key] = file.name || '音源';
     saveNames(names);
     await loadLocalToCache(key);
@@ -478,6 +550,7 @@
   async function clearLocalFile(key) {
     if (!KEYS.includes(key)) return;
     await deleteFileFromDB(key);
+    stop(key);
     if (localCache.has(key)) {
       try { URL.revokeObjectURL(localCache.get(key).url); } catch (_) {}
       localCache.delete(key);
@@ -495,8 +568,19 @@
     return names[key] || '';
   }
 
-  // A preview can be stopped independently of a live countdown or effect.
+  // 本番と同じ音源・区間を使い、試聴だけを独立して止める。
   function createPreview(key) {
+    if (modes[key] === 'synth') {
+      const channel = Symbol(key);
+      return {
+        async play() {
+          stop(channel);
+          playBuiltin(key, 0, channel, () => this.onended?.());
+        },
+        pause() { stop(channel); }
+      };
+    }
+    if (modes[key] !== 'local') return null;
     const source = localCache.get(key);
     return source ? new Audio(source.url) : null;
   }
@@ -510,106 +594,53 @@
     setTimeout(() => { try { URL.revokeObjectURL(url); } catch (_) {} }, 10000);
   }
   function previewSynth(key) {
-    const fn = SYNTH[key]; if (fn) fn();
+    createPreview(key)?.play().catch(() => {});
   }
 
   function unlock() { ensureCtx(); }
 
-  // ============== カウントダウン用ループ =================================
-  // モードに従って合成音 / マイ音源 / 無音を切り替える。
-  // - synth : 1秒ごとに SYNTH.countdown() を呼ぶ
-  // - local : audio.loop=true で連続再生
-  // - off   : 何もしない
-  let countdownInterval = null;
-  let countdownLoopAudio = null;
-  function startCountdown() {
+  // 参加者や得点が更新されて同じ締切が届いても、音を頭から鳴らし直さない。
+  let countdownTimer = null;
+  let countdownDeadline = null;
+  function startCountdown(remainingMs = 3000, deadline) {
+    if (deadline != null && countdownDeadline === deadline) return;
     stopCountdown();
-    const mode = modes['countdown'] || 'off';
-    if (mode === 'off') return;
-    if (mode === 'synth') {
-      SYNTH.countdown();
-      countdownInterval = setInterval(() => SYNTH.countdown(), 1000);
-      return;
-    }
-    if (mode === 'local') {
-      const entry = localCache.get('countdown');
-      if (!entry) return;
-      try {
-        const a = entry.audio;
-        a.loop = true;
-        a.currentTime = 0;
-        countdownLoopAudio = a;
-        const p = a.play();
-        if (p && p.catch) p.catch(() => {});
-      } catch (_) {}
-    }
+    if (!(remainingMs > 0)) return;
+    countdownDeadline = deadline;
+    const finish = performance.now() + remainingMs;
+    countdownTimer = setTimeout(() => {
+      const left = finish - performance.now();
+      if (left <= 0) return;
+      // 再接続時には、既に過ぎた秒の音を飛ばす。
+      play('countdown', Math.max(0, 3 - left / 1000));
+      countdownTimer = setTimeout(() => stop('countdown'), left);
+    }, Math.max(0, remainingMs - 3000));
   }
   function stopCountdown() {
-    if (countdownInterval) {
-      clearInterval(countdownInterval);
-      countdownInterval = null;
-    }
-    if (countdownLoopAudio) {
-      try {
-        countdownLoopAudio.pause();
-        countdownLoopAudio.currentTime = 0;
-        countdownLoopAudio.loop = false;
-      } catch (_) {}
-      countdownLoopAudio = null;
-    }
+    clearTimeout(countdownTimer);
+    countdownTimer = null;
+    countdownDeadline = null;
+    stop('countdown');
   }
   function playCountdownEnd() {
     stopCountdown();
     play('countdownEnd');
   }
 
-  // ============== 結果発表「溜め」ループ ============================
-  // synth: 短いドラムロールティックを 60ms 間隔で連打
-  // local: audio.loop=true で連続再生
-  let buildupInterval = null;
-  let buildupLoopAudio = null;
   function startResultsBuildup() {
     stopResultsBuildup();
-    const mode = modes['resultsBuildup'] || 'off';
-    if (mode === 'off') return;
-    if (mode === 'synth') {
-      SYNTH.resultsBuildup();
-      buildupInterval = setInterval(() => SYNTH.resultsBuildup(), 60);
-      return;
-    }
-    if (mode === 'local') {
-      const entry = localCache.get('resultsBuildup');
-      if (!entry) return;
-      try {
-        const a = entry.audio;
-        a.loop = true;
-        a.currentTime = 0;
-        buildupLoopAudio = a;
-        const p = a.play();
-        if (p && p.catch) p.catch(() => {});
-      } catch (_) {}
-    }
+    play('resultsBuildup');
   }
   function stopResultsBuildup() {
-    if (buildupInterval) {
-      clearInterval(buildupInterval);
-      buildupInterval = null;
-    }
-    if (buildupLoopAudio) {
-      try {
-        buildupLoopAudio.pause();
-        buildupLoopAudio.currentTime = 0;
-        buildupLoopAudio.loop = false;
-      } catch (_) {}
-      buildupLoopAudio = null;
-    }
+    stop('resultsBuildup');
+    stop('resultsReveal');
   }
   function playResultsReveal() { play('resultsReveal'); }
   function playResultsApplause() { play('resultsApplause'); }
 
   global.QuizSound = {
     KEYS,
-    play, unlock,
+    play, unlock, stop, stopAll,
     setMode, getMode,
     setLocalFile, clearLocalFile, getLocalName,
     previewFile, previewSynth, createPreview,

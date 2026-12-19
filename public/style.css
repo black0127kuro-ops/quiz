@@ -1048,12 +1048,7 @@ textarea.question {
   text-shadow: 0 4px 12px rgba(0,0,0,0.18);
   user-select: none;
 }
-@keyframes reactionFly {
-  0%   { transform: translate(0, 0) scale(0.5) rotate(0); opacity: 0; }
-  10%  { transform: translate(0, -10px) scale(1.2) rotate(-5deg); opacity: 1; }
-  60%  { transform: translate(var(--dx, 0), -200px) scale(1) rotate(8deg); opacity: 1; }
-  100% { transform: translate(var(--dx, 0), -420px) scale(0.7) rotate(-10deg); opacity: 0; }
-}
+
 
 /* ------- 結果発表モーダル ------- */
 .results-backdrop {

@@ -1,0 +1,18 @@
+.item-feed-list {
+  display: block; max-height: 250px; overflow: auto; font-size: 14px;
+  padding: 0; line-height: 1.6; color: var(--text);
+}
+.item-feed-list .item-feed-msg {
+  padding: 8px 4px; background: transparent; border: 0; border-radius: 0; color: var(--text-2);
+}
+.item-feed-list .item-feed-private { color: var(--link); }
+.grant-log { padding: 10px 4px; }
+.grant-log strong { color: var(--muted); font-size: 13px; display: block; padding-bottom: 4px; }
+.grant-log > div {
+  display: grid; grid-template-columns: minmax(0,1fr) 42px minmax(0,1.6fr); gap: 5px;
+  align-items: center; overflow-wrap: anywhere; padding: 4px 0;
+}
+.grant-log .item-icon { width: 100%; }
+.grant-log b { font-weight: 700; }
+.grant-log + .item-feed-msg, .item-feed-msg + .grant-log, .grant-log + .grant-log { border-top: 1px solid var(--border); }
+.item-timing { font-size: 13px; line-height: 1.6; color: var(--muted); margin: 4px 0 10px; }

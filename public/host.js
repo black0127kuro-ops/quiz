@@ -40,10 +40,13 @@
     }
   }
   function unavailable(message, terminal = false) {
+    finishOrder(false);
+    closeQuestionMenu();
     motion.clear();
     hostReady = false;
     stopResultsCue();
-    QuizSound.stopCountdown();
+    QuizSound.stopAll();
+    stopSoundPreview();
     workspace.inert = true;
     status.textContent = message;
     document.getElementById('recovery-link').hidden = !terminal;
@@ -184,7 +187,7 @@
   }
   function listAnswer(q) {
     const solution = formats.solution(q);
-    return formatName(q) + '　' + (solution.answer || '正解未設定');
+    return [formatName(q), solution.answer].filter(Boolean).join('　');
   }
 
   function unlockSound() { window.QuizSound && QuizSound.unlock(); }
@@ -194,27 +197,45 @@
   function createQuestionRow(id) {
     const row = document.createElement('div');
     row.className = 'q-item';
+    row.setAttribute('role', 'listitem');
     row.dataset.questionId = id;
     row.innerHTML = `
-      <div class="num"><span class="q-position"></span><span class="asked-badge" title="出題済み" hidden>✓</span></div>
-      <div class="body">
-        <div class="text"></div><div class="answer"></div>
-        <div class="meta-row">
-          <label class="pts-inline">配点 <input type="number" class="pts-input" min="-99" max="999"></label>
-          <span class="asked-label" hidden>出題済み</span>
-        </div>
-      </div>
+      <button class="drag-handle" data-act="move" title="ドラッグか上下キーで移動" aria-keyshortcuts="ArrowUp ArrowDown">
+        <svg viewBox="0 0 16 24" aria-hidden="true"><path d="M5 6h.1M11 6h.1M5 12h.1M11 12h.1M5 18h.1M11 18h.1"/></svg>
+      </button>
+      <span class="q-position"></span>
+      <button class="body" data-act="edit" title="問題を編集">
+        <span class="text"></span>
+        <span class="row-info"><span class="answer"></span><span class="asked-label" hidden>出題済み</span></span>
+      </button>
+      <label class="pts-inline"><input type="number" class="pts-input" min="-99" max="999">点</label>
       <div class="ctrls">
-        <button class="btn small ghost" data-act="up" aria-label="一つ上へ">↑</button>
-        <button class="btn small ghost" data-act="down" aria-label="一つ下へ">↓</button>
-        <button class="btn small secondary" data-act="edit">編集</button>
-        <button class="btn small good" data-act="play">出題</button>
-        <button class="btn small danger" data-act="del">削除</button>
+        <button class="play-question" data-act="play"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11L13 8z" fill="currentColor" stroke="none"/></svg>出題</button>
+        <button class="menu-trigger" data-act="menu" aria-expanded="false"></button>
+        <div class="question-menu" hidden>
+          <button data-act="edit">問題を編集</button>
+          <button data-act="up">一つ上へ</button>
+          <button data-act="down">一つ下へ</button>
+          <button data-act="del" class="delete-action">削除</button>
+        </div>
       </div>`;
     return row;
   }
+  function updateRow(row, q, i) {
+    const problem = questionError(q);
+    const title = q.text.trim() || '問題文を入力';
+    row.querySelector('.text').textContent = title;
+    row.querySelector('.answer').textContent = problem ? formatName(q) + '　作成中' : listAnswer(q);
+    row.querySelector('.body').setAttribute('aria-label', (i + 1) + '問目を編集　' + title);
+    const play = row.querySelector('[data-act=play]');
+    play.disabled = !canStart() || !!problem;
+    play.setAttribute('aria-label', (i + 1) + '問目を出題');
+    row.classList.toggle('editing', selectedIdx === i);
+    row.classList.toggle('draft', !!problem);
+  }
   function renderQList() {
     updateControls();
+    document.getElementById('question-count').textContent = questions.length + '問';
     const focused = qListEl.contains(document.activeElement) ? document.activeElement : null;
     const focusedRow = focused?.closest('.q-item');
     const oldIndex = Number(focusedRow?.dataset.qIdx);
@@ -226,32 +247,33 @@
     else if (!hint) {
       const p = document.createElement('p');
       p.className = 'muted-note';
-      p.textContent = '最初の問題を追加するか、保存したセットを開いてください。';
+      p.textContent = 'ここに出題順で問題が並びます。';
       qListEl.appendChild(p);
     }
     questions.forEach((q, i) => {
       const row = rows.get(q.id) || createQuestionRow(q.id);
       rows.delete(q.id);
-      // The list also updates on room events. Keep the same focused input or button.
       const position = qListEl.children[i];
       if (position !== row) qListEl.insertBefore(row, position || null);
       row.dataset.qIdx = i;
       const asked = q.id ? askedIds.has(q.id) : askedIndices.has(i);
       row.classList.toggle('asked', asked);
       row.classList.toggle('current', i === hostCurrentIndex);
-      row.querySelector('.q-position').textContent = i + 1;
-      row.querySelector('.asked-badge').hidden = !asked;
+      row.querySelector('.q-position').textContent = String(i + 1).padStart(2, '0');
       row.querySelector('.asked-label').hidden = !asked;
-      row.querySelector('.text').textContent = q.text || '(未入力)';
-      row.querySelector('.answer').textContent = listAnswer(q);
+      updateRow(row, q, i);
       const input = row.querySelector('.pts-input');
       if (input !== focused) input.value = q.points;
+      input.setAttribute('aria-label', (i + 1) + '問目の配点');
+      row.querySelector('[data-act=menu]').setAttribute('aria-label', (i + 1) + '問目の操作');
+      const handle = row.querySelector('.drag-handle');
+      handle.setAttribute('aria-label', (i + 1) + '問目を移動。ドラッグまたは上下キー');
+      handle.disabled = questions.length < 2;
       row.querySelector('[data-act=up]').disabled = i === 0;
       row.querySelector('[data-act=down]').disabled = i === questions.length - 1;
-      row.querySelector('[data-act=play]').disabled = !canStart() || !!questionError(q);
     });
     rows.forEach(row => row.remove());
-    if (focused) {
+    if (focusedRow) {
       const row = focusedRow.isConnected ? focusedRow : qListEl.children[Math.min(oldIndex, questions.length - 1)];
       const target = focused.isConnected && !focused.disabled ? focused : row?.querySelector('[data-act=edit]') || document.getElementById('btn-add-question');
       if (document.activeElement !== target) target.focus({ preventScroll: true });
@@ -259,12 +281,130 @@
   }
   function updateListRowPreview(i) {
     const row = qListEl.querySelector(`.q-item[data-q-idx="${i}"]`);
-    if (row && questions[i]) {
-      row.querySelector('.text').textContent = questions[i].text || '(未入力)';
-      row.querySelector('.answer').textContent = listAnswer(questions[i]);
-      row.querySelector('[data-act=play]').disabled = !canStart() || !!questionError(questions[i]);
-    }
+    if (row && questions[i]) updateRow(row, questions[i], i);
   }
+
+  let openMenu = null;
+  function closeQuestionMenu(restoreFocus = false) {
+    if (!openMenu) return;
+    const { trigger, menu } = openMenu;
+    openMenu = null;
+    trigger.setAttribute('aria-expanded', 'false');
+    menu.hidden = true;
+    if (restoreFocus && trigger.isConnected) trigger.focus({ preventScroll: true });
+  }
+  function toggleQuestionMenu(trigger) {
+    const closing = openMenu?.trigger === trigger;
+    closeQuestionMenu();
+    if (closing) return;
+    const menu = trigger.nextElementSibling;
+    const anchor = trigger.getBoundingClientRect();
+    openMenu = { trigger, menu, anchor };
+    trigger.setAttribute('aria-expanded', 'true');
+    menu.hidden = false;
+    menu.style.left = Math.max(8, anchor.right - menu.offsetWidth) + 'px';
+    const bottom = trigger.closest('dialog')?.getBoundingClientRect().bottom || window.innerHeight;
+    const top = anchor.bottom + menu.offsetHeight + 8 <= bottom ? anchor.bottom + 4 : anchor.top - menu.offsetHeight - 4;
+    menu.style.top = Math.max(8, top) + 'px';
+    menu.querySelector('button:enabled')?.focus({ preventScroll: true });
+  }
+  document.getElementById('list-menu-trigger').addEventListener('click', e => toggleQuestionMenu(e.currentTarget));
+  document.addEventListener('click', e => {
+    if (!e.target.closest('.menu-trigger, .drag-handle')) closeQuestionMenu();
+  });
+  document.addEventListener('focusin', e => {
+    if (openMenu && !openMenu.menu.contains(e.target) && openMenu.trigger !== e.target) closeQuestionMenu();
+  });
+  window.addEventListener('resize', () => closeQuestionMenu());
+  document.addEventListener('scroll', () => {
+    if (openMenu && openMenu.trigger.getBoundingClientRect().top !== openMenu.anchor.top) closeQuestionMenu();
+  }, true);
+
+  function moveQuestion(row, index) {
+    const from = questions.findIndex(q => q.id === row.dataset.questionId);
+    if (from < 0 || from === index || index < 0 || index >= questions.length) return;
+    const selected = questions[selectedIdx];
+    const current = questions[hostCurrentIndex];
+    const [item] = questions.splice(from, 1);
+    questions.splice(index, 0, item);
+    selectedIdx = questions.indexOf(selected);
+    hostCurrentIndex = questions.indexOf(current);
+    pushQuestions();
+    renderQList();
+    row.querySelector('.drag-handle').focus({ preventScroll: true });
+    row.scrollIntoView({ block: 'nearest' });
+    document.getElementById('order-feedback').textContent = (from + 1) + '問目を' + (index + 1) + '番目に移動しました。';
+  }
+
+  // Pointer capture lets the host move a question with a finger or a mouse.
+  let drag = null;
+  function drawOrder() {
+    const { row, y, rows } = drag;
+    const list = qListEl.getBoundingClientRect();
+    const velocity = y < list.top + 30 ? -7 : y > list.bottom - 30 ? 7 : 0;
+    const before = qListEl.scrollTop;
+    qListEl.scrollTop += velocity;
+    const last = rows.at(-1);
+    const max = last.offsetTop + last.offsetHeight - row.offsetTop - row.offsetHeight;
+    const dy = Math.max(-row.offsetTop, Math.min(max, y - drag.startY + qListEl.scrollTop - drag.startScroll));
+    const center = row.offsetTop + row.offsetHeight / 2 + dy;
+    const dest = rows.filter((el, i) => el !== row &&
+      center > el.offsetTop + el.offsetHeight * (i < drag.from ? .75 : .25)).length;
+    row.style.transform = 'translateY(' + dy + 'px)';
+    if (dest !== drag.to) {
+      drag.to = dest;
+      rows.forEach((el, i) => {
+        if (el === row) return;
+        const up = i > drag.from && i <= dest;
+        const down = i < drag.from && i >= dest;
+        el.style.transform = up || down ? 'translateY(' + (up ? -1 : 1) * row.offsetHeight + 'px)' : '';
+      });
+    }
+    drag.frame = before !== qListEl.scrollTop ? requestAnimationFrame(drawOrder) : 0;
+  }
+  function finishOrder(commit) {
+    if (!drag) return;
+    const { row, rows, to, frame, active, pointer, handle } = drag;
+    drag = null;
+    cancelAnimationFrame(frame);
+    if (handle.hasPointerCapture(pointer)) handle.releasePointerCapture(pointer);
+    row.classList.remove('dragging');
+    qListEl.classList.remove('reordering');
+    rows.forEach(el => { el.style.transform = ''; });
+    if (commit && active) moveQuestion(row, to);
+  }
+  qListEl.addEventListener('pointerdown', e => {
+    const handle = e.target.closest('.drag-handle');
+    if (!handle || handle.disabled || !e.isPrimary || e.button !== 0 || drag) return;
+    const row = handle.closest('.q-item');
+    const from = Number(row.dataset.qIdx);
+    closeQuestionMenu();
+    handle.setPointerCapture(e.pointerId);
+    drag = { row, rows: [...qListEl.children], handle, from, to: from, pointer: e.pointerId,
+      startY: e.clientY, startScroll: qListEl.scrollTop, active: false };
+  });
+  qListEl.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.pointer) return;
+    if (!drag.active && Math.abs(e.clientY - drag.startY) < 4) return;
+    drag.active = true;
+    drag.row.classList.add('dragging');
+    qListEl.classList.add('reordering');
+    drag.y = e.clientY;
+    cancelAnimationFrame(drag.frame);
+    drawOrder();
+  });
+  qListEl.addEventListener('pointerup', e => {
+    if (drag?.pointer === e.pointerId) finishOrder(true);
+  });
+  qListEl.addEventListener('lostpointercapture', e => {
+    if (drag?.pointer === e.pointerId) finishOrder(false);
+  });
+  qListEl.addEventListener('keydown', e => {
+    if (drag || !e.target.matches('.drag-handle') || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    e.preventDefault();
+    const row = e.target.closest('.q-item');
+    moveQuestion(row, Number(row.dataset.qIdx) + (e.key === 'ArrowUp' ? -1 : 1));
+  });
   qListEl.addEventListener('change', (e) => {
     const inp = e.target.closest('.pts-input');
     if (!inp) return;
@@ -283,32 +423,28 @@
     if (e.target.closest('.pts-input')) return;
     const t = e.target.closest('button[data-act]');
     if (!t) return;
-    const i = Number(t.closest('.q-item').dataset.qIdx);
+    const row = t.closest('.q-item');
+    const i = Number(row.dataset.qIdx);
     const act = t.getAttribute('data-act');
-    if (act === 'edit') {
+    if (act === 'menu') toggleQuestionMenu(t);
+    else if (act === 'move' && !e.detail) toggleQuestionMenu(row.querySelector('.menu-trigger'));
+    else if (act === 'edit') {
       readEditorFieldsIntoModel();
       pushQuestions();
       selectedIdx = i;
       loadEditor();
+      renderQList();
       editText.focus();
-      updateControls();
     } else if (act === 'del') {
       if (!confirm('第' + (i + 1) + '問を出題リストから削除しますか？')) return;
       questions.splice(i, 1);
+      status.textContent = (i + 1) + '問目をリストから削除しました。';
       if (selectedIdx === i) { selectedIdx = -1; loadEditor(); }
       else if (selectedIdx > i) selectedIdx--;
       pushQuestions();
       renderQList();
-    } else if (act === 'up' && i > 0) {
-      [questions[i - 1], questions[i]] = [questions[i], questions[i - 1]];
-      if (selectedIdx === i) selectedIdx = i - 1;
-      else if (selectedIdx === i - 1) selectedIdx = i;
-      pushQuestions(); renderQList();
-    } else if (act === 'down' && i < questions.length - 1) {
-      [questions[i + 1], questions[i]] = [questions[i], questions[i + 1]];
-      if (selectedIdx === i) selectedIdx = i + 1;
-      else if (selectedIdx === i + 1) selectedIdx = i;
-      pushQuestions(); renderQList();
+    } else if (act === 'up' || act === 'down') {
+      moveQuestion(row, i + (act === 'up' ? -1 : 1));
     } else if (act === 'play') {
       unlockSound();
       readEditorFieldsIntoModel();
@@ -717,10 +853,18 @@
     loadEditor();
     pushQuestions();
     renderQList();
+    qListEl.scrollTop = qListEl.scrollHeight;
     editText.focus();
   });
   document.getElementById('prepare-first').addEventListener('click', () => {
     document.getElementById('btn-add-question').click();
+  });
+  document.getElementById('prepare-set').addEventListener('click', () => {
+    document.getElementById('btn-open-sets').click();
+  });
+  document.getElementById('back-to-list').addEventListener('click', () => {
+    const row = qListEl.children[selectedIdx];
+    (row?.querySelector('.body') || document.getElementById('btn-add-question')).focus();
   });
   document.getElementById('btn-shuffle-questions').addEventListener('click', () => {
     if (questions.length < 2) return;
@@ -740,9 +884,11 @@
     if (!confirm('すべての問題を消去します。よろしいですか？')) return;
     questions = [];
     selectedIdx = -1;
+    status.textContent = '問題リストを空にしました。';
     pushQuestions();
     renderQList();
     loadEditor();
+    document.getElementById('btn-add-question').focus({ preventScroll: true });
   });
   let renamingSetId = null;
   function openSetName(id, name) {
@@ -824,8 +970,16 @@
     dialog.classList.remove('open');
   }
   document.querySelectorAll('dialog').forEach(dialog => {
-    dialog.addEventListener('close', () => dialog.classList.remove('open'));
+    dialog.addEventListener('close', () => {
+      dialog.classList.remove('open');
+      if (openMenu && dialog.contains(openMenu.trigger)) closeQuestionMenu();
+    });
     dialog.addEventListener('cancel', e => {
+      if (openMenu && dialog.contains(openMenu.trigger)) {
+        e.preventDefault();
+        closeQuestionMenu(true);
+        return;
+      }
       if (dialog.id === 'results-backdrop') {
         e.preventDefault();
         hostEmit('host:hideResults');
@@ -844,6 +998,7 @@
     tab.addEventListener('click', () => {
       document.querySelectorAll('#modal-sets .tab').forEach(t => { t.classList.toggle('active', t === tab); t.setAttribute('aria-pressed', String(t === tab)); });
       const target = tab.getAttribute('data-tab');
+      document.getElementById('btn-refresh-sets').hidden = target !== 'list';
       document.querySelectorAll('#modal-sets .tab-pane').forEach(p => {
         p.style.display = p.getAttribute('data-pane') === target ? '' : 'none';
       });
@@ -852,6 +1007,7 @@
   document.getElementById('btn-refresh-sets').addEventListener('click', refreshSets);
   function refreshSets() {
     if (!window.QuizSetsStore) return;
+    closeQuestionMenu();
     document.getElementById('set-load-feedback').textContent = '';
     const sets = QuizSetsStore.list();
     const list = document.getElementById('set-list');
@@ -866,12 +1022,17 @@
       it.innerHTML = `
         <div>
           <div class="name">${escapeHtml(s.name)}</div>
-          <div class="meta">${s.count} 問 ・ 更新 ${new Date(s.updatedAt).toLocaleString('ja-JP')}</div>
+          <div class="meta">${s.count}問　${new Date(s.updatedAt).toLocaleString('ja-JP', { dateStyle: 'short', timeStyle: 'short' })} 更新</div>
         </div>
-        <button class="btn small" data-act="load" data-id="${s.id}">このセットを使う</button>
-        <button class="btn small secondary" data-act="export" data-id="${s.id}">書き出す</button>
-        <button class="btn small ghost" data-act="rename" data-id="${s.id}">名前変更</button>
-        <button class="btn small danger" data-act="del" data-id="${s.id}">削除</button>`;
+        <button class="btn small" data-act="load">このセットを使う</button>
+        <button class="menu-trigger" data-act="menu" aria-expanded="false"></button>
+        <div class="question-menu" hidden>
+          <button data-act="export">書き出す</button>
+          <button data-act="rename">名前を変更</button>
+          <button data-act="del" class="delete-action">削除</button>
+        </div>`;
+      for (const button of it.querySelectorAll('button')) button.dataset.id = s.id;
+      it.querySelector('.menu-trigger').setAttribute('aria-label', s.name + 'の操作');
       list.appendChild(it);
     });
     list.onclick = async (e) => {
@@ -879,6 +1040,11 @@
       if (!t) return;
       const id = t.getAttribute('data-id');
       const act = t.getAttribute('data-act');
+      if (act === 'menu') {
+        toggleQuestionMenu(t);
+        return;
+      }
+      closeQuestionMenu(true);
       if (act === 'load') {
         const set = QuizSetsStore.get(id);
         if (!set) return;
@@ -891,9 +1057,11 @@
         if (!document.getElementById('modal-sets').open || !approveReplacement(set.name, set.questions.length)) return;
         questions = set.questions.map(q => ({ ...q }));
         selectedIdx = questions.length ? 0 : -1;
+        status.textContent = '「' + set.name + '」の' + questions.length + '問を用意しました。';
         loadEditor();
         pushQuestions();
         renderQList();
+        qListEl.scrollTop = 0;
         closeModal('modal-sets');
       } else if (act === 'export') {
         const data = QuizSetsStore.exportJson(id);
@@ -959,6 +1127,7 @@
         selectedIdx = 0;
         loadEditor();
         renderQList();
+        qListEl.scrollTop = 0;
         pushQuestions();
         closeModal('modal-sets');
         status.textContent = '「' + name + '」の' + list.length + '問を用意しました。';
@@ -1092,10 +1261,6 @@
         stopSoundPreview();
         if (wasPlaying) return;
         unlockSound();
-        if (QuizSound.getMode(key) === 'synth') {
-          QuizSound.previewSynth(key);
-          return;
-        }
         const audio = QuizSound.createPreview(key);
         if (!audio) {
           feedback.textContent = '音源を確認できません。もう一度ファイルを選んでください。';
@@ -1196,13 +1361,30 @@
     document.getElementById('btn-save-set').disabled = !questions.length;
     document.getElementById('btn-clear-questions').disabled = !questions.length;
     document.getElementById('btn-shuffle-questions').disabled = questions.length < 2;
+    document.getElementById('list-menu-trigger').disabled = !questions.length;
+    document.querySelector('.judgement').hidden = !state.answeringId || automatic;
+    start.hidden = !!state.questionActive && start.disabled;
+    for (const id of ['btn-resume', 'btn-next', 'btn-reveal-answer']) {
+      const control = document.getElementById(id);
+      control.hidden = control.disabled;
+    }
+    const controls = document.querySelector('.question-controls');
+    controls.hidden = (!questions.length && !state.questionActive) || !controls.querySelector('button:not([hidden])');
+    stage.dataset.scene = state.questionActive
+      ? (state.questionSettled ? 'settled' : state.answeringId ? 'answering' : 'live')
+      : (questions.length ? 'ready' : 'empty');
+    document.getElementById('btn-show-results').classList.toggle('finale', !!state.questionSettled && idx < 0);
+    document.querySelector('.editor-heading').hidden = !questions[selectedIdx];
+    document.getElementById('edit-title').textContent = (selectedIdx + 1) + '問目を編集';
+    qEditEmpty.hidden = !questions.length || !!questions[selectedIdx];
     const prompt = document.getElementById('stage-prompt');
     prompt.hidden = !!(state.questionActive || titleActive);
-    prompt.textContent = idx >= 0 && questions[idx].text.trim() ? '出題予定　' + questions[idx].text : questions.length ? '問題文を入力してください。' : 'まだ問題がありません。';
+    prompt.textContent = idx >= 0 && questions[idx].text.trim() ? questions[idx].text : questions.length ? '問題文を入力してください' : '問題を準備しましょう';
+    if (!prompt.hidden) qIndexEl.textContent = idx >= 0 ? 'リスト ' + (idx + 1) + ' / ' + questions.length : '';
     const key = state.questionActive ? currentAnswer : questions[idx];
     const solution = formats.solution(key);
     const keyPanel = document.getElementById('answer-key');
-    keyPanel.hidden = !solution.answer && !solution.point;
+    keyPanel.hidden = !solution.point && (!solution.answer || !!state.explanation);
     document.getElementById('answer-key-value').textContent = solution.answer;
     document.getElementById('key-point').hidden = !solution.point;
     setImage(document.getElementById('key-image'), solution.point ? key.format.image : '', key?.format?.alt);
@@ -1212,7 +1394,11 @@
     readiness.hidden = !error;
     if (readiness.textContent !== error) readiness.textContent = error;
     showLiveFormat(state);
-    document.getElementById('prepare-first').hidden = prompt.hidden || !!questions.length;
+    const opening = !state.qNumber && !!questions.length && !state.results;
+    document.getElementById('stage-actions').hidden = prompt.hidden || (!!questions.length && !opening);
+    document.getElementById('btn-opening').hidden = !opening;
+    document.getElementById('prepare-first').hidden = !!questions.length;
+    document.getElementById('prepare-set').hidden = !!questions.length;
   }
   document.getElementById('btn-start').addEventListener('click', () => {
     const index = startIndex();
@@ -1264,14 +1450,8 @@
   const hostItemFeed = document.getElementById('host-item-feed');
   let hostItemsState = { enabled: false, configLocked: false, enabledIds: [] };
 
-  function appendHostItemFeed(text, scope) {
-    if (!hostItemFeed) return;
-    const el = document.createElement('div');
-    el.className = 'item-feed-msg ' + (scope === 'private' ? 'item-feed-private' : 'item-feed-public');
-    el.textContent = text;
-    hostItemFeed.appendChild(el);
-    while (hostItemFeed.children.length > 25) hostItemFeed.removeChild(hostItemFeed.firstChild);
-    hostItemFeed.scrollTop = hostItemFeed.scrollHeight;
+  function appendHostItemFeed(msg) {
+    window.QuizItemLog.append(hostItemFeed, msg);
   }
   function renderHostItemsConfig() {
     if (!hostItemsConfig || !window.ITEM_CATALOG || !itemsEnabledEl) return;
@@ -1433,11 +1613,11 @@
     renderHostItemsConfig();
     if (hostItemFeed && Array.isArray(st.feed)) {
       hostItemFeed.innerHTML = '';
-      st.feed.forEach(m => appendHostItemFeed(m.text, m.scope || 'public'));
+      st.feed.forEach(appendHostItemFeed);
     }
   });
   socket.on('itemFeed', (msg) => {
-    if (msg && msg.text) appendHostItemFeed(msg.text, msg.scope || 'public');
+    if (msg && msg.text) appendHostItemFeed(msg);
   });
 
   const hostItemGrantPanel = document.getElementById('host-item-grant-panel');
@@ -1595,6 +1775,14 @@
     return tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable;
   }
   document.addEventListener('keydown', (e) => {
+    if (drag || openMenu) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeQuestionMenu(true);
+        finishOrder(false);
+      }
+      return;
+    }
     if (e.repeat && (e.key === 'Enter' || e.key === ' ') && e.target.closest('#btn-correct, #btn-wrong')) {
       e.preventDefault();
       return;
@@ -1619,7 +1807,22 @@
   });
 
   // ===== ソケットイベント =====
-  socket.on('itemAnimation', event => motion.play(event));
+  QuizShow.mount(socket, { dialog: resultsBackdrop });
+  document.getElementById('btn-opening').addEventListener('click', () => {
+    unlockSound();
+    hostEmit('host:opening');
+  });
+  socket.on('opening', () => QuizSound.play('opening'));
+  let lastItemSound = -Infinity;
+  socket.on('itemAnimation', event => {
+    motion.play(event);
+    // 同時発動の通知（攻撃とシールドなど）で同じ音の出だしを重ねない。
+    const now = performance.now();
+    if (event.phase !== 'use' && now - lastItemSound > 350) {
+      lastItemSound = now;
+      QuizSound.play('item');
+    }
+  });
   socket.on('state', (state) => {
     motion.setEnabled(state.itemsEnabled && state.hostConnected !== false && !state.results);
     if (Number.isFinite(state.serverNow)) clockOrigin = { server: state.serverNow, local: performance.now() };
@@ -1639,14 +1842,15 @@
       playersList.appendChild(el);
     });
 
-    // 出題テキスト（タイトル演出中・キュー再生中は state で上書きしない）
+    // 判定後は早押し前に表示待ちだった文字も含め、配信された全文を表示する。
+    if (state.questionSettled && (titleActive || revealReplayTimer)) clearTitleOverlay();
     if (!titleActive && !revealReplayTimer) {
       typedEl.textContent = state.questionVisible || '';
     }
     if (state.revealing) {
       caretEl.style.display = 'inline-block'; stage.classList.remove('paused');
       phaseLabel.textContent = '出題中';
-    } else if (state.questionVisible && state.questionLength > state.revealIndex) {
+    } else if (!state.questionSettled && state.questionVisible && state.questionLength > state.revealIndex) {
       caretEl.style.display = 'inline-block'; stage.classList.add('paused');
       phaseLabel.textContent = '一時停止';
     } else if (state.questionLength > 0 && state.revealIndex >= state.questionLength) {
@@ -1768,7 +1972,10 @@
     phaseLabel.textContent = '待機中';
   });
 
-  socket.on('dedenSound', () => QuizSound.play('deden'));
+  socket.on('dedenSound', () => {
+    QuizSound.stop('opening');
+    QuizSound.play('deden');
+  });
   socket.on('buzzSound', () => QuizSound.play('buzz'));
   socket.on('answerStart', ({ socketId, deadline }) => showAnswerBanner(socketId, deadline));
   socket.on('answerStop', () => {
@@ -1799,7 +2006,6 @@
     hideAutoBanner();
     QuizSound.stopCountdown();
   });
-  socket.on('countdownStart', () => { unlockSound(); QuizSound.startCountdown(); });
   socket.on('countdownEnd', () => QuizSound.playCountdownEnd());
 
   function hideExplanationBanner() {
@@ -1855,7 +2061,7 @@
       QuizSound.playResultsApplause();
       nextApplauseAt = now + 1800;
     }
-    spawnReaction(emoji, nickname);
+    window.QuizReactions.play(emoji, nickname);
   });
 
   // ===== 描画ヘルパ =====
@@ -1947,6 +2153,7 @@
 
   function showAnswerBanner(socketId, deadline) {
     answerBanner.style.display = 'flex';
+    QuizSound.startCountdown(deadline - serverTime(), deadline);
     if (lastState) {
       const p = lastState.players.find(p => p.id === socketId);
       const b = lastState.buzzes.find(b => b.socketId === socketId);
@@ -1973,6 +2180,7 @@
 
   function showAutoBanner(deadline) {
     autoBanner.style.display = 'flex';
+    QuizSound.startCountdown(deadline - serverTime(), deadline);
     if (autoInterval) clearInterval(autoInterval);
     const update = () => {
       const remain = Math.max(0, (deadline - serverTime()) / 1000);
@@ -1986,7 +2194,6 @@
     autoBanner.style.display = 'none';
     if (autoInterval) clearInterval(autoInterval);
     autoInterval = null;
-    QuizSound.stopCountdown();
   }
   function updateAutoBanner(state) {
     if (state.autoAdvanceDeadline && state.autoAdvanceDeadline > serverTime() && !state.answeringId) {
@@ -2012,6 +2219,7 @@
       if (i === 0 || sorted[i - 1].score !== player.score) rank = i + 1;
       const row = document.createElement('div');
       row.className = 'podium-row show';
+      row.classList.toggle('winner', rank === 1);
       row.innerHTML = '<span class="medal">' + rank + '位</span><span class="nick">' + escapeHtml(player.nickname) + '</span><span class="pts">' + player.score + '点</span>';
       podiumEl.appendChild(row);
     });
@@ -2020,35 +2228,16 @@
     openModal('results-backdrop');
     if (sound) {
       stopResultsCue();
-      if (QuizSound.getMode('resultsBuildup') === 'off') {
-        QuizSound.playResultsReveal();
-      } else {
-        QuizSound.startResultsBuildup();
-        resultsCueTimer = setTimeout(() => {
-          stopResultsCue();
-          if (resultsBackdrop.open) QuizSound.playResultsReveal();
-        }, 650);
-      }
+      QuizSound.stopAll();
+      if (!sorted.length) return;
+      QuizSound.startResultsBuildup();
+      resultsCueTimer = setTimeout(() => {
+        stopResultsCue();
+        if (resultsBackdrop.open) QuizSound.playResultsReveal();
+      }, QuizShow.rollMs);
     }
   }
 
-  // ===== リアクション =====
-  const reactionLayer = document.getElementById('reaction-layer');
-  function spawnReaction(emoji, nickname) {
-    if (!emoji || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const s = document.createElement('div');
-    s.className = 'reaction-fly';
-    s.textContent = emoji;
-    const startX = 20 + Math.random() * (window.innerWidth - 40);
-    const startY = window.innerHeight - 80;
-    const dx = (Math.random() - 0.5) * 200;
-    s.style.left = startX + 'px';
-    s.style.top = startY + 'px';
-    s.style.setProperty('--dx', dx + 'px');
-    if (nickname) s.title = nickname;
-    reactionLayer.appendChild(s);
-    setTimeout(() => { try { reactionLayer.removeChild(s); } catch (_) {} }, 2700);
-  }
 
   function escapeHtml(s) {
     return String(s == null ? '' : s)

@@ -1,4 +1,18 @@
 (() => {
+  for (const tour of document.querySelectorAll('.tour')) {
+    const image = tour.querySelector('img');
+    const buttons = tour.querySelectorAll('button[data-example]');
+    for (const button of buttons) {
+      button.addEventListener('click', () => {
+        for (const step of buttons) {
+          step.setAttribute('aria-pressed', String(step === button));
+          step.nextElementSibling.hidden = step !== button;
+        }
+        image.alt = button.dataset.alt;
+        image.src = '/walkthrough/' + button.dataset.example + '.webp';
+      });
+    }
+  }
   const list = document.getElementById('items-guide-table');
   const choice = document.getElementById('animation-choice');
   const use = document.getElementById('preview-use');

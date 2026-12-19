@@ -193,15 +193,9 @@
   let revealGateOpenAt = 0;
   let flashTimer = null;
 
-  function appendItemFeed(text, scope) {
-    if (!itemFeedList) return;
-    const el = document.createElement('div');
-    el.className = 'item-feed-msg ' + (scope === 'private' ? 'item-feed-private' : 'item-feed-public');
-    el.textContent = text;
-    itemFeedList.appendChild(el);
+  function appendItemFeed(msg) {
+    window.QuizItemLog.append(itemFeedList, msg);
     itemFeedPanel.hidden = false;
-    while (itemFeedList.children.length > 25) itemFeedList.removeChild(itemFeedList.firstChild);
-    itemFeedList.scrollTop = itemFeedList.scrollHeight;
   }
   function applyItemVisuals() {
     if (textWrap) {
@@ -310,6 +304,10 @@
   const autoCountEl = document.getElementById('auto-count');
   const judgement = document.getElementById('judge-note');
   const boardWait = document.getElementById('board-wait');
+  const lobby = document.getElementById('lobby-members');
+  const lobbyList = document.getElementById('lobby-list');
+  const lobbyNotice = document.getElementById('lobby-note');
+  const lobbyProgress = document.getElementById('lobby-progress');
   const buzzStatus = document.getElementById('buzz-status');
   const buzzInstruction = document.getElementById('buzz-instruction');
   const answerBoard = window.QuizAnswerBoard.mount(document.getElementById('answer-board'), submitAnswer, saveDraft);
@@ -367,10 +365,12 @@
   }
   let buzzRetryTimer;
   let keyboardBuzz = false;
-  function submitBuzz(fromKeyboard = false) {
+  const pressBuzz = bindBuzzerPress(buzzBtn);
+  function submitBuzz(event) {
     if (!joined || !socket.connected || buzzBtn.disabled || sentBuzz) return;
     sentBuzz = true;
-    keyboardBuzz = fromKeyboard;
+    keyboardBuzz = event.type !== 'pointerdown';
+    pressBuzz(event);
     updateBuzzButton(lastState);
     socket.emit('buzz', { qNumber: lastState.qNumber, questionStartedAt: lastState.questionStartedAt });
     clearTimeout(buzzRetryTimer);
@@ -380,18 +380,22 @@
     }, 3500);
   }
   buzzBtn.addEventListener('pointerdown', (event) => {
-    if (event.isPrimary && event.button === 0) submitBuzz();
+    if (event.isPrimary && event.button === 0) submitBuzz(event);
   });
+  // タッチ中に回答欄へ切り替わっても、指を離した位置の選択肢へクリックを送らない。
+  buzzBtn.addEventListener('touchend', (event) => {
+    if (event.cancelable) event.preventDefault();
+  }, { passive: false });
   buzzBtn.addEventListener('click', event => {
-    if (event.detail === 0) submitBuzz(true);
+    if (event.detail === 0) submitBuzz(event);
   });
   document.addEventListener('keydown', (event) => {
     if (event.defaultPrevented || event.code !== 'Space' || event.repeat ||
         event.ctrlKey || event.metaKey || event.altKey || resultsDialog.open || leaveDialog.open) return;
-    if (event.target !== buzzBtn && event.target.closest('button, a, input, textarea, select, summary, [contenteditable]')) return;
+    if (event.target !== buzzBtn && event.target.closest?.('button, a, input, textarea, select, summary, [contenteditable]')) return;
     if (buzzBtn.disabled) return;
     event.preventDefault();
-    submitBuzz(true);
+    submitBuzz(event);
   });
 
   // リアクション送信
@@ -403,7 +407,49 @@
   });
 
   // -------------------- Socket events --------------------
+  function renderLobby(state, previous) {
+    const waiting = !state.questionActive && !state.results;
+    lobby.hidden = lobbyNotice.hidden = lobbyProgress.hidden = !waiting;
+    if (!waiting) return;
+    const connected = state.players.filter(player => player.connected);
+    boardWait.textContent = connected.length + '人が参加中';
+    lobbyProgress.textContent = state.qNumber ? '第' + state.qNumber + '問まで終了' :
+      state.questionsCount ? '出題リスト　' + state.questionsCount + '問' : 'クイズの準備中';
+    const alreadyWaiting = previous && !previous.questionActive && !previous.results;
+    const prior = new Map(alreadyWaiting ? previous.players.map(player => [player.id, player.connected]) : []);
+    const arrival = alreadyWaiting && connected.find(player => !prior.get(player.id) && player.id !== myPlayerId);
+    if (arrival) {
+      lobbyNotice.textContent = arrival.nickname + (prior.has(arrival.id) ? 'さんが戻りました。' : 'さんが参加しました。');
+    } else if (!alreadyWaiting || prior.size !== state.players.length || state.players.some(p => p.connected !== prior.get(p.id))) {
+      lobbyNotice.textContent = state.qNumber ? '次の出題をお待ちください。' : '答えがわかったら早押し！';
+    }
+    const oldRows = new Map(Array.from(lobbyList.children, node => [node.dataset.id, node]));
+    for (const player of state.players) {
+      let row = oldRows.get(player.id);
+      if (!row) {
+        row = document.createElement('li');
+        row.dataset.id = player.id;
+        const avatar = document.createElement('span');
+        avatar.className = 'member-initial';
+        avatar.setAttribute('aria-hidden', 'true');
+        avatar.textContent = Array.from(player.nickname)[0];
+        const label = document.createElement('span');
+        label.textContent = player.nickname;
+        const tag = document.createElement('small');
+        row.append(avatar, label, tag);
+        lobbyList.append(row);
+      }
+      oldRows.delete(player.id);
+      row.classList.toggle('offline', !player.connected);
+      row.classList.toggle('self', player.id === myPlayerId);
+      const tag = row.lastElementChild;
+      tag.textContent = player.connected ? (player.id === myPlayerId ? 'あなた' : '') : '再接続待ち';
+      tag.hidden = !tag.textContent;
+    }
+    for (const row of oldRows.values()) row.remove();
+  }
   socket.on('state', (state) => {
+    const previous = lastState;
     if (lastState?.answeringId === myPlayerId && state.answeringId !== myPlayerId) saveDraft(null);
     lastState = state;
     const motionEnabled = state.itemsEnabled && state.hostConnected !== false && !state.results;
@@ -415,6 +461,13 @@
     connection.hidden = joined && state.hostConnected !== false;
     if (joined && !state.hostConnected) connection.textContent = '司会の再接続を待っています。';
 
+    if (state.questionSettled && state.questionActive) {
+      clearTimeout(flashTimer);
+      myItemEffects = {};
+      applyItemVisuals();
+      restoringText = false;
+      revealGateOpenAt = 0;
+    }
     availableText = state.questionVisible || '';
     if (restoringText && state.questionStartedAt) {
       const interval = getRevealIntervalMs();
@@ -448,10 +501,13 @@
     qIndexEl.textContent = state.questionActive ? `第${state.qNumber}問` : '問題';
     const earlyBuzz = state.buzzes.length && !state.revealIndex && !state.revealing;
     boardWait.hidden = Boolean(typedEl.textContent) || (state.questionActive && !earlyBuzz);
-    if (!state.questionActive) {
-      const connected = state.players.filter(player => player.connected).length;
-      boardWait.textContent = connected + '人が参加中';
-    } else if (earlyBuzz) boardWait.textContent = '問題文が出る前に早押しがありました。';
+    renderLobby(state, previous);
+    if (state.results && !state.questionActive) boardWait.textContent = '結果発表';
+    else if (earlyBuzz) boardWait.textContent = '問題文が出る前に早押しがありました。';
+    document.body.dataset.phase = state.results ? 'results' : !state.questionActive ? 'lobby' :
+      state.questionSettled ? 'settled' : state.answeringId === myPlayerId ? 'mine' :
+      state.answeringId ? 'answering' : 'reading';
+    document.body.classList.toggle('first-lobby', !state.questionActive && !state.results && !state.qNumber);
     if (state.results) phaseLabel.textContent = '結果発表';
     else if (state.questionSettled) phaseLabel.textContent = '受付終了';
     else if (state.answeringId) phaseLabel.textContent = '回答中';
@@ -532,13 +588,13 @@
   });
   socket.on('itemFeed', (msg) => {
     if (!msg || !msg.text) return;
-    appendItemFeed(msg.text, msg.scope || 'public');
+    appendItemFeed(msg);
   });
   socket.on('itemFeedHistory', (list) => {
     if (!itemFeedList || !Array.isArray(list)) return;
     itemFeedList.innerHTML = '';
     itemFeedPanel.hidden = !list.length;
-    list.forEach(m => appendItemFeed(m.text, m.scope || 'public'));
+    list.forEach(appendItemFeed);
   });
 
   socket.on('reveal', ({ char, index }) => {
@@ -659,6 +715,7 @@
   socket.on('showExplanation', showExplanation);
   socket.on('hideExplanation', hideExplanationBanner);
 
+  QuizShow.mount(socket, { dialog: resultsDialog });
   const viewResults = document.getElementById('view-results');
   viewResults.addEventListener('click', () => resultsDialog.showModal());
   function showResults(players) {
@@ -670,6 +727,7 @@
     renderScores(document.getElementById('podium'), sorted);
     if (!resultsShown) {
       resultsDialog.showModal();
+      document.getElementById('podium').scrollTop = 0;
       resultsShown = true;
     }
   }
@@ -698,7 +756,7 @@
 
   // リアクション受信
   socket.on('reaction', ({ emoji, nickname }) => {
-    spawnReaction(emoji, nickname);
+    window.QuizReactions.play(emoji, nickname);
   });
 
   // -------------------- helpers --------------------
@@ -733,6 +791,7 @@
     rankingList.innerHTML = '';
     state.buzzes.forEach((b, i) => {
       const li = document.createElement('li');
+      li.classList.toggle('self', b.socketId === myPlayerId);
       if (state.answeringId === b.socketId) li.classList.add('answering');
       if (state.missed && state.missed.includes(b.socketId)) li.classList.add('missed');
       li.innerHTML = `
@@ -756,6 +815,8 @@
   function renderScores(list, players) {
     const rows = players.map(p => {
       const li = document.createElement('li');
+      li.classList.toggle('self', p.id === myPlayerId);
+      if (p.rank <= 3) li.dataset.rank = p.rank;
       li.innerHTML = `<span class="pos">${p.rank}位</span><span class="nick">${escapeHtml(p.nickname)}${p.id === myPlayerId ? '（あなた）' : ''}</span><span class="score">${p.score} 点</span>`;
       return li;
     });
@@ -838,7 +899,7 @@
     }
   }
   function showAnswerBanner(socketId, deadline) {
-    answerBanner.style.display = 'flex';
+    answerBanner.hidden = false;
     answerBanner.classList.toggle('you', socketId === myPlayerId);
     if (lastState) {
       const p = lastState.players.find(p => p.id === socketId);
@@ -856,7 +917,7 @@
     answerInterval = setInterval(update, 100);
   }
   function hideAnswerBanner() {
-    answerBanner.style.display = 'none';
+    answerBanner.hidden = true;
     if (answerInterval) clearInterval(answerInterval);
     answerInterval = null;
   }
@@ -866,7 +927,7 @@
   }
 
   function showAutoBanner(deadline) {
-    autoBanner.style.display = 'flex';
+    autoBanner.hidden = false;
     if (autoInterval) clearInterval(autoInterval);
     const update = () => {
       const remain = Math.max(0, (deadline - roomTime()) / 1000);
@@ -877,7 +938,7 @@
     autoInterval = setInterval(update, 100);
   }
   function hideAutoBanner() {
-    autoBanner.style.display = 'none';
+    autoBanner.hidden = true;
     if (autoInterval) clearInterval(autoInterval);
     autoInterval = null;
   }
@@ -887,23 +948,6 @@
     } else {
       hideAutoBanner();
     }
-  }
-  // ===== リアクション =====
-  const reactionLayer = document.getElementById('reaction-layer');
-  function spawnReaction(emoji, nickname) {
-    if (!emoji || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const s = document.createElement('div');
-    s.className = 'reaction-fly';
-    s.textContent = emoji;
-    const startX = 20 + Math.random() * (window.innerWidth - 40);
-    const startY = window.innerHeight - 80;
-    const dx = (Math.random() - 0.5) * 200;
-    s.style.left = startX + 'px';
-    s.style.top = startY + 'px';
-    s.style.setProperty('--dx', dx + 'px');
-    if (nickname) s.title = nickname;
-    reactionLayer.appendChild(s);
-    setTimeout(() => { try { reactionLayer.removeChild(s); } catch (_) {} }, 2700);
   }
   function escapeHtml(s) {
     return String(s == null ? '' : s)

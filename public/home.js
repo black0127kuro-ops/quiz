@@ -145,22 +145,87 @@
     formatCode();
   });
 
-  let release;
+  // Measure from the first paint of the visual cue. No score leaves this device.
   const practice = byId('practice-buzz');
+  const pressPractice = bindBuzzerPress(practice);
+  const stage = practice.closest('.practice');
+  const bestKey = 'quiz:reactionBestMs';
+  let best = 0, timer, frame, started;
+  let pressedKey = false;
+  const seconds = ms => (ms / 1000).toFixed(3);
+  try {
+    const saved = Number(localStorage.getItem(bestKey));
+    if (Number.isInteger(saved) && saved > 0 && saved < 10000) best = saved;
+  } catch { /* Session-only practice is available with storage disabled. */ }
+  if (best) byId('practice-best').textContent = seconds(best);
+  practice.append(QuizBuzzerArt.create('default'));
+
+  function signal(phase, feedback, label = 'もう一度練習する') {
+    clearTimeout(timer);
+    cancelAnimationFrame(frame);
+    stage.dataset.phase = phase;
+    byId('practice-feedback').textContent = feedback;
+    practice.setAttribute('aria-label', label);
+  }
+  function resetPractice() {
+    if (['go', 'waiting'].includes(stage.dataset.phase)) {
+      signal('idle', '赤いボタンで練習スタート', '早押しの練習を始める');
+    }
+    pressedKey = false;
+  }
+  function press(event) {
+    const phase = stage.dataset.phase;
+    pressPractice(event);
+    if (phase === 'waiting') {
+      signal('early', 'フライング！　もう一度押して再挑戦');
+    } else if (phase === 'go') {
+      // Compare the actual input timestamp, even if a busy browser delivered it late.
+      const elapsed = Math.round((event.timeStamp || performance.now()) - started);
+      if (elapsed <= 0) return signal('early', '少し早かった！　押して再挑戦');
+      if (elapsed >= 10000) return signal('idle', '時間切れ　押して再挑戦');
+      byId('practice-last').textContent = seconds(elapsed);
+      if (!best || elapsed < best) {
+        const first = !best;
+        best = elapsed;
+        byId('practice-best').textContent = seconds(best);
+        try { localStorage.setItem(bestKey, String(best)); } catch {}
+        signal('best', first ? seconds(elapsed) + ' 秒！　押して再挑戦' : '自己ベスト更新！');
+      } else {
+        signal('done', elapsed === best ? '自己ベストと同タイム！' : 'ベストまであと ' + seconds(elapsed - best) + ' 秒');
+      }
+    } else {
+      signal('waiting', '緑に変わったら押して！', '合図を待って押す');
+      timer = setTimeout(() => {
+        frame = requestAnimationFrame(() => {
+          signal('go', '今だ！　押して！', '今すぐ押す');
+          started = performance.now();
+          timer = setTimeout(() => signal('idle', '時間切れ　押して再挑戦'), 10000);
+        });
+      }, 1450 + Math.random() * 2450);
+    }
+  }
   document.addEventListener('keydown', event => {
-    if (event.code !== 'Space' || event.defaultPrevented || event.isComposing ||
-        event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
-        event.target.closest('a,button,summary,input,textarea,select,[contenteditable]')) return;
-    const position = practice.getBoundingClientRect();
-    if (position.bottom < 0 || position.top >= innerHeight) return;
+    const onButton = event.target === practice;
+    if ((!onButton && event.code !== 'Space') || (onButton && !['Space', 'Enter'].includes(event.code)) ||
+        event.defaultPrevented || event.isComposing || event.ctrlKey || event.altKey || event.metaKey ||
+        event.shiftKey || (!onButton && event.target.closest('a,button,summary,input,textarea,select,[contenteditable]'))) return;
+    const pos = practice.getBoundingClientRect();
+    if (pos.bottom <= 0 || pos.top >= innerHeight) return;
     event.preventDefault();
-    if (!event.repeat) practice.click();
+    if (pressedKey || event.repeat) return;
+    pressedKey = true;
+    press(event);
   });
-  practice.addEventListener('click', () => {
-    const deck = document.querySelector('.practice');
-    deck.classList.add('is-pressed');
-    byId('practice-feedback').textContent = '早押し成功！　本番は自分の番で回答します。';
-    clearTimeout(release);
-    release = setTimeout(() => deck.classList.remove('is-pressed'), 240);
+  document.addEventListener('keyup', event => {
+    if (event.code === 'Space' || event.code === 'Enter') pressedKey = false;
   });
+  practice.addEventListener('pointerdown', event => {
+    if (event.button === 0 && event.isPrimary) press(event);
+  });
+  practice.addEventListener('click', event => {
+    if (event.detail === 0) press(event);
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) resetPractice(); });
+  window.addEventListener('pagehide', resetPractice);
+  window.addEventListener('blur', () => { pressedKey = false; });
 })();

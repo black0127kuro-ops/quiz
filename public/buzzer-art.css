@@ -1,0 +1,7 @@
+.quiz-buzzer-art { display:block; width:100%; height:auto; pointer-events:none; user-select:none; }
+.quiz-buzzer-art .buzzer-key { transition:transform 108ms cubic-bezier(.2,.8,.3,1); }
+.is-pressed > .quiz-buzzer-art .buzzer-key { transform:translateY(9px); transition-duration:35ms; }
+button:disabled:not(.is-pressed) > .quiz-buzzer-art { --buzzer-light:#56627a; }
+@media (prefers-reduced-motion:reduce) {
+  .quiz-buzzer-art .buzzer-key { transition:none; }
+}

@@ -70,6 +70,29 @@ test('score hiding also covers bonus announcements in the room, in history and a
   assert.equal(includesScore(back.history), false);
 });
 
+test('grant records carry the same item and recipient for live grouping and restored history', async t => {
+  const game = await createGame(t, ['shield', 'steal_stealth']);
+  const owner = await game.join('アオ');
+  const observer = await game.join('ユイ');
+  for (const id of ['shield', 'shield', 'steal_stealth']) {
+    assert.ok((await game.grant(owner, id)).ok);
+  }
+  await until(() => owner.feed.length === 3 && observer.feed.length >= 2);
+  const { playerId, playerToken } = owner.seat;
+  const record = { itemId: 'shield', playerId, nickname: 'アオ', question: 0 };
+  assert.deepEqual(observer.feed.map(entry => entry.grant), [record, record]);
+  const late = await game.join('あとから参加');
+  await until(() => late.history.length);
+  assert.deepEqual(late.history.map(entry => entry.grant), [record, record]);
+  owner.close();
+  const resumed = await game.join('アオ', playerToken);
+  await until(() => resumed.history.length === 3);
+  assert.deepEqual(resumed.history.map(entry => entry.grant), [
+    record, record, { ...record, itemId: 'steal_stealth' }
+  ]);
+  assert.equal(resumed.history[2].scope, 'private');
+});
+
 test('a reservation protects both cards, shields have a separate allowance, and a replay restores allowances', { timeout: 15000 }, async t => {
   const game = await createGame(t, ['flip', 'mirror', 'shield']);
   const first = await game.join('使う人');

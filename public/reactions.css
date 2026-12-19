@@ -1,0 +1,52 @@
+.reaction-bar .reaction-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 52px;
+  height: 52px;
+  padding: 3px;
+  background: #f6f7fb;
+  border: 1px solid #d9dfef;
+  border-radius: 12px;
+  box-shadow: none;
+}
+.reaction-bar .reaction-btn:hover { background: #e9eeff; border-color: #889eec; }
+.rx-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  stroke: #151e38;
+  stroke-width: 3.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.rx-art [class] { transform-box: fill-box; transform-origin: center; }
+.rx-stamp { transform: rotate(-12deg); }
+#reaction-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+  z-index: 998;
+}
+.rx-flight {
+  display: block;
+  position: absolute;
+  bottom: 7%;
+  width: clamp(52px, 5.6vw, 105px);
+  aspect-ratio: 1;
+  filter: drop-shadow(0 2px 0 #fff) drop-shadow(0 -2px 0 #fff) drop-shadow(2px 0 0 #fff) drop-shadow(-2px 0 0 #fff) drop-shadow(0 7px 8px #101a4333);
+}
+@media (prefers-reduced-motion:no-preference) {
+  .rx-flight { animation: reactionFly 2.6s ease-out forwards; }
+@keyframes reactionFly {
+  0%   { transform: translate(0, 0) scale(0.5) rotate(0); opacity: 0; }
+  10%  { transform: translate(0, -10px) scale(1.2) rotate(-5deg); opacity: 1; }
+  60%  { transform: translate(var(--dx, 0), -200px) scale(1) rotate(8deg); opacity: 1; }
+  100% { transform: translate(var(--dx, 0), -420px) scale(0.7) rotate(-10deg); opacity: 0; }
+}
+}

@@ -19,12 +19,12 @@
 <body>
   <a class="skip-link" href="#main">本文へ</a>
   <header class="site-header"><div class="site-header-inner">
-    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>早押しクイズ</a>
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span class="brand-type">早押しクイズ</span></a>
     <a class="reading-back" href="/">トップへ</a>
   </div></header>
   <main id="main" class="reading-wrap">
     <header class="reading-title">
-      <h1>使い方</h1>
+      <h1>早押しクイズの使い方</h1>
       <p><a href="/#host">部屋をつくる</a>　<a href="/">参加する</a>　<a href="/audience">観覧・会場投影</a></p>
     </header>
     <div class="reading-grid">
@@ -33,33 +33,49 @@
       </nav>
       <div class="reading-content">
         <section id="player"><h2>クイズに参加する</h2>
-          <ol class="instructions">
-            <li>トップで、司会から聞いた<strong>4桁の部屋番号</strong>とニックネームを入力し、「参加する」を押します。</li>
-            <li>出題が始まったら、答えがわかったところで<strong>早押しボタン</strong>を押します。キーボードではスペースキーも使えます。早押しは先着5人までです。</li>
-            <li>自分の番が表示されたら、残り時間内に答えます。口頭の問題は声で答えます。ほかの形式では自分の回答席から送信し、その場で結果を確認できます。</li>
-          </ol>
-          <p>ほかの人が答えている間も、受付中なら順番に並べます。回答席の「ボタンの設定」では見た目を選べます。パソコンではボタンを左側にも置けます。</p>
+          <div class="tour tour-player" role="group" aria-label="回答席の操作例">
+            <div class="tour-steps">
+              <button type="button" data-example="join" data-alt="部屋番号とニックネームを入力した参加フォームの例" aria-pressed="true"><span>1</span>部屋に入る</button>
+              <p>司会から聞いた<strong>4桁の部屋番号</strong>とニックネームを入力し、「参加する」を押します。</p>
+              <button type="button" data-example="waiting" data-alt="待機中の回答席に集まった3人の名前と出題数" aria-pressed="false"><span>2</span>開始を待つ</button>
+              <p hidden>回答席に自分の名前があれば入室完了。「ボタンの設定」で好みの早押しボタンを選べます。</p>
+              <button type="button" data-example="buzz" data-alt="早押し受付中の問題文と赤いボタン" aria-pressed="false"><span>3</span>早押しする</button>
+              <p hidden>答えがわかったら赤いボタンか <kbd>Space</kbd> を押します。先着5人まで、ほかの人の回答中にも並べます。</p>
+              <button type="button" data-example="answer" data-alt="回答時間と3つの選択肢が表示された回答席" aria-pressed="false"><span>4</span>回答する</button>
+              <p hidden>黄色のタイマーが合図です。口頭なら声で答えます。選択式と○×は押した瞬間に送信されます。</p>
+            </div>
+            <figure><img src="/walkthrough/join.webp" alt="部屋番号とニックネームを入力した参加フォームの例"></figure>
+          </div>
+          <details><summary>本番前に早押しの練習をする</summary><p><a href="/#practice-buzz">早押しチャレンジ</a>で赤いボタンを押し、背景が緑に変わって「今だ！」と出たらもう一度押します。合図からの秒数が短いほど好記録。自己ベストはこのブラウザに残ります。パソコンではスペースキーも使えます。</p></details>
         </section>
         <section id="host"><h2>クイズを開催する</h2>
-          <h3 id="start">部屋をつくる</h3>
-          <p>トップで司会用の「部屋をつくる」を開き、利用規約に同意して部屋を作成します。画面の部屋番号と参加用サイトのアドレスを参加者に伝えてください。1部屋の定員は80人です。</p>
-          <h3 id="prepare">問題を用意する</h3>
-          <p>「問題を追加」で回答形式を選び、問題文・正解・配点を入れます。「セットを保存」を押すと同じブラウザで次回も使えます。別の端末で使う場合は「保存したセットを開く」から書き出してください。</p>
-          <h3>会場に映す</h3>
-          <p>司会席の「会場に投影する」を開き、プロジェクターに映します。別の端末では、トップの「観覧・会場投影」から部屋番号を入力してください。観覧の人は定員に含まれません。</p>
-          <h3>効果音を試す</h3>
-          <p>音は司会の端末から再生します。正解音を鳴らすには、効果音設定で「正解」に内蔵音を選び、試聴してください。自分の音声ファイルもこの端末に読み込めます。</p>
+          <p id="start"><a href="/#host">部屋をつくる</a>を開き、利用規約を確認して部屋を作ります。参加者にはこのサイトのアドレスと部屋番号を伝えましょう。1部屋に80人まで参加できます。</p>
+          <div id="prepare"></div>
+          <div class="tour tour-host" role="group" aria-label="司会席の操作例">
+            <div class="tour-steps">
+              <button type="button" data-example="set" data-alt="5つの形式が入った問題リストと左の取っ手、右端の操作メニュー" aria-pressed="true"><span>1</span>準備</button>
+              <p>「問題を追加」で問題を作ります。編集は問題文を押し、並べ替えは左の取っ手をドラッグ。上下キーや右端の「…」でも移動できます。</p>
+              <button type="button" data-example="show" data-alt="会場画面に映る問題、選択肢、早押し順と得点" aria-pressed="false"><span>2</span>出題</button>
+              <p hidden>参加者がそろったら「第1問を出す」を押します。会場には「会場に投影する」で開いた画面を映してください。</p>
+              <button type="button" data-example="judge" data-alt="口頭の回答を判定する司会席。緑の正解ボタンと赤い不正解ボタン" aria-pressed="false"><span>3</span>判定</button>
+              <p hidden>口頭なら声で答えを聞いて「正解」か「不正解」を押します。それ以外の形式は自動で採点します。</p>
+            </div>
+            <figure><img src="/walkthrough/set.webp" alt="5つの形式が入った問題リストと左の取っ手、右端の操作メニュー" loading="lazy"></figure>
+          </div>
+          <details><summary>問題を保存して次回も使う</summary><p>「セットを保存」でこのブラウザに保存されます。別の端末に移すときは「セットを開く」で目的のセットの「…」を押し、「書き出す」を選びます。</p></details>
+          <details><summary>別の端末で観覧する</summary><p><a href="/audience">観覧・会場投影</a>を開き、司会から聞いた部屋番号を入力します。観覧者は定員に含まれません。</p></details>
+          <details><summary>会場でオープニングと効果音を流す</summary><p>「会場に投影する」を開き、司会席で問題を用意したら、第1問の前に「オープニングを流す」を押します。出題や判定の演出は進行に合わせて投影されます。<a href="/showcase.html">9つの演出を音付きで試す</a></p><p>音は司会の端末から流れます。「文字の速さ・効果音」から「効果音を設定」を開き、内蔵音や自分の音声ファイルを選んで試聴できます。</p></details>
         </section>
         <section id="answer-formats"><h2>回答形式</h2>
-          <p>1つのセットに5つの形式を混ぜられます。口頭は司会が判定し、ほかの4形式は回答を送ると自動で採点されます。</p>
-          <dl class="key-list">
-            <dt>口頭</dt><dd>参加者が声で答え、司会が「正解」か「不正解」を押します。</dd>
-            <dt>選択式</dt><dd>司会は2〜6個の選択肢を用意して、正解を1つ指定します。参加者は自分の番に1つ選んで答えます。</dd>
-            <dt>文字入力</dt><dd>参加者は答えを入力して送信します。全角と半角、英字の大文字と小文字、ひらがなとカタカナは同じ答えとして判定します。漢字と読み方の両方を認めたいときは、司会が別の正解も登録できます。</dd>
-            <dt>○×</dt><dd>司会は文の正誤を設定し、参加者は○か×を選んで答えます。</dd>
-            <dt>箇所指摘・間違い探し</dt><dd>画像を1枚使うほか、お手本と回答用の絵を2枚並べて出題できます。司会は正解箇所を最大8つまで指定し、それぞれの許容範囲を調整します。「どれか1つ」なら1か所、「全部」なら指定数の違いを見つけて送信します。正解の範囲は採点後に会場にも表示されます。</dd>
+          <p>1つのセットに複数の形式を混ぜられます。</p>
+          <dl class="key-list formats">
+            <dt>口頭</dt><dd>声で回答。司会が正誤を判定します。</dd>
+            <dt>選択式</dt><dd>2〜6個の選択肢から1つを選びます。</dd>
+            <dt>文字入力</dt><dd>答えを入力して送信。全角と半角、英字の大小、ひらがなとカタカナは区別しません。別解も登録できます。</dd>
+            <dt>○×</dt><dd>文が正しければ○、間違っていれば×を押します。</dd>
+            <dt>箇所指摘</dt><dd>画像を押して印を付け、まとめて送信。送る前なら選び直せます。</dd>
           </dl>
-          <p>参加者は画像をクリックまたはタッチして印を置きます。選び直してからまとめて送信できます。間違い探しに使う回答時間は、司会が1問ごとに10〜120秒で決められます。</p>
+          <details><summary>間違い探しの問題を作る</summary><p>「箇所指摘」で画像を1枚、またはお手本と回答用の2枚を用意します。正解の位置を最大8か所まで指定し、許容範囲を調整してください。「どれか1つ」なら1か所、「全部」なら指定数すべてが正解の条件です。回答時間は10〜120秒から選べます。</p></details>
           <div class="spot-practice" id="spot-practice">
             <h3>港の間違い探し</h3>
             <p>左がお手本です。右の絵で違うところを3つ選んでください。</p>
@@ -69,7 +85,7 @@
             <button type="button" id="spot-reset" class="btn ghost" hidden>もう一度遊ぶ</button>
           </div>
           <p><a href="/examples/answer-formats.json" download="回答形式を試す5問.json">間違い探し入りの5問セットをダウンロード</a></p>
-          <p>司会席で「保存したセットを開く」→「ファイルから開く」と進み、ダウンロードしたファイルを選んで「今回の出題に使う」を押します。</p>
+          <p>司会席で「セットを開く」→「ファイルから開く」と進み、ダウンロードしたファイルを選んで「今回の出題に使う」を押します。</p>
         </section>
         <section id="flow"><h2>出題と判定</h2>
           <p>問題を選んで出題すると、問題文が少しずつ表示されます。最初の早押しで文字が止まり、回答時間が始まります。</p>
@@ -84,6 +100,7 @@
           <details><summary>司会のキーボード操作</summary><p><kbd>Space</kbd> で進行、<kbd>O</kbd> または <kbd>1</kbd> で正解、<kbd>X</kbd> または <kbd>2</kbd> で不正解。<kbd>?</kbd> で一覧を開けます。文字を入力している間は、入力が優先されます。</p></details>
         </section>
         <section id="items"><h2>お助けアイテム</h2>
+          <p>予約したアイテムは次の問題で発動します。シールドだけはその場で装備します。</p>
           <div class="animation-demo" id="item-animations">
             <h3>アイテムの演出を試す</h3>
             <label for="animation-choice">アイテム</label>
@@ -99,7 +116,7 @@
           <p>第1問を出す前に、司会席の「お助けアイテム」で今回使う種類を選びます。「選択を外す」で全種類の配布を止められます。第1問が始まると種類は変更できません。</p>
           <p>配れるのは試合前と問題の合間です。誰も押さなかったときは「正解を公開」でその問題を終えてください。接続中の人だけが受け取れます。「4位以下の人に配る」では、同点の人は同じ順位です。</p>
           <h3>参加者が使うとき</h3>
-          <p>回答席で手持ちから1個選ぶと、次の問題に予約できます。シールドだけはすぐに装備でき、ほかのアイテムと併用できます。</p>
+          <p>回答席で手持ちから1個選ぶと予約できます。シールドはほかのアイテムと併用できます。</p>
           <details>
             <summary>アイテムと効果の一覧</summary>
             <p>回数は1人が1試合で使える上限です。手持ちと使った分の合計が上限に達すると、それ以上は受け取れません。名前を押すと演出を試せます。</p>

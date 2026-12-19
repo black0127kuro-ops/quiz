@@ -65,6 +65,7 @@
           <stop stop-color="#fff" stop-opacity=".8"/><stop offset=".57" stop-color="#fff" stop-opacity=".15"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
         </linearGradient>
         <filter id="soft" x="-.4" y="-.5" width="1.8" height="2"><feGaussianBlur stdDeviation="5"/></filter>
+        <clipPath id="socket"><path d="M45 0H275V127A115 61 0 0 1 45 127Z"/></clipPath>
       </defs>
       <ellipse cx="165" cy="190" rx="132" ry="43" fill="#091127" opacity=".26" filter="url(#soft)"/>
       <path d="M16 137V159A144 72 0 0 0 304 159V137Z" fill="#0b1329"/>
@@ -75,7 +76,7 @@
       <path d="M17 135C14 97 82 62 160 63C241 63 303 95 303 135" stroke="#8290ae" fill="none" stroke-width="2"/>
       <ellipse cx="160" cy="135" rx="130" ry="63" fill="#0b1530" stroke="#687999" stroke-width="1.4"/>
       <ellipse cx="160" cy="135" rx="122" ry="57" fill="#080e21" stroke="#040c22" stroke-width="4"/>
-      <g class="buzzer-key">
+      <g clip-path="url(#socket)"><g class="buzzer-key">
         <path d="M45 102V127A115 61 0 0 0 275 127V102Z" fill="url(#wall)"/>
         <path d="M46 112A114 63 0 0 0 274 112" fill="none" stroke="${dark}" stroke-width="1.5"/>
         <path d="M47 116A113 63 0 0 0 273 116" fill="none" stroke="${light}" stroke-opacity=".28" stroke-width="1.4"/>
@@ -86,7 +87,7 @@
         <path d="M129 39L137 38" stroke="white" stroke-opacity=".72" stroke-width="5" stroke-linecap="round"/>
         <path d="M68 135C105 165 191 175 245 138" stroke="${light}" stroke-width="1.6" stroke-linecap="round" opacity=".65" fill="none"/>
         ${symbol(skin)}
-      </g>
+      </g></g>
       <g fill="#9aa7bd" stroke="#101b33" stroke-width="1.1">
         <ellipse cx="34" cy="147" rx="4" ry="2.5"/><ellipse cx="286" cy="147" rx="4" ry="2.5"/>
       </g>

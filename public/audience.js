@@ -2,6 +2,7 @@
 (() => {
   const el = id => document.getElementById(id);
   const socket = io({ autoConnect: false });
+  const show = QuizShow.mount(socket, { projector: true });
   const motion = window.QuizItemMotion.mount(document.querySelector('[data-item-motion]'));
   const answerBoard = window.QuizAnswerBoard.mount(el('answer-board'));
   const question = el('question');
@@ -13,10 +14,18 @@
   let joined = false;
 
   function notice(message) {
-    el('connection').textContent = message;
-    el('connection').hidden = !message;
+    const entry = document.body.dataset.view === 'entry';
+    for (const id of ['connection', 'live-notice']) {
+      const node = el(id);
+      node.hidden = !message || (id === 'connection') !== entry;
+      node.textContent = node.hidden ? '' : message;
+    }
   }
   function showEntry(message, focus = true) {
+    document.body.dataset.view = 'entry';
+    el('welcome').hidden = false;
+    el('lobby').hidden = true;
+    el('reaction-layer').replaceChildren();
     motion.clear();
     answerBoard.update(null, 0, null, null);
     joined = false;
@@ -36,7 +45,7 @@
     el('aud-answer').hidden = true;
     renderJudgement(null);
     explanation(null);
-    for (const id of ['question', 'queue', 'score-list', 'podium']) el(id).replaceChildren();
+    for (const id of ['question', 'queue', 'score-list', 'podium', 'attendee-list', 'winner-line']) el(id).replaceChildren();
     if (focus) {
       el('room-input').focus();
       el('room-input').select();
@@ -48,6 +57,8 @@
     history.replaceState(null, '', url);
     el('watch-form').hidden = true;
     el('room-code').textContent = code;
+    el('join-code').textContent = code;
+    el('site-address').textContent = location.host;
     el('aud-room').hidden = false;
     notice('会場に接続しています。');
     socket.connect();
@@ -91,6 +102,9 @@
   });
   socket.on('connect_error', () => notice('接続を待っています。自動で再接続します。'));
   socket.on('roomClosed', () => showEntry('この部屋の投影は終了しました。'));
+  socket.on('reaction', ({ emoji, nickname }) => {
+    if (joined) window.QuizReactions.play(emoji, nickname);
+  });
   socket.on('itemAnimation', event => motion.play(event));
   for (const event of ['questionPrepared', 'nextQuestion', 'quizReplayed', 'showResults']) {
     socket.on(event, () => motion.clear());
@@ -119,18 +133,27 @@
     let rank = 0;
     return sorted.map((p, i) => {
       if (i === 0 || p.score !== sorted[i - 1].score) rank = i + 1;
-      return row(rank + '位', p.nickname, p.score + ' 点');
+      const item = row(rank + '位', p.nickname, p.score + ' 点');
+      item.dataset.rank = rank;
+      return item;
     });
   }
   function showResults(players) {
     const active = Array.isArray(players);
     el('final-results').hidden = !active;
     el('broadcast').hidden = active || !joined;
-    if (active) list('podium', scoreRows(players), '参加者はいません。');
+    if (active) {
+      const leaders = players.filter(p => p.score === players[0].score);
+      const winner = el('winner-line');
+      winner.textContent = !leaders.length ? '' : leaders.length === 1 ? leaders[0].nickname + 'さんが優勝' : leaders.length + '人が同点優勝';
+      list('podium', scoreRows(players), '参加者はいません。');
+    }
     else if (el('podium').childElementCount) el('podium').replaceChildren();
   }
   function explanation(data) {
-    el('explanation').classList.toggle('show', Boolean(data?.answer || data?.explanation));
+    el('explanation').hidden = !data?.answer && !data?.explanation;
+    el('explanation').classList.toggle('show', !el('explanation').hidden);
+    el('explanation').querySelector('h2').textContent = !data?.answer ? '解説' : data?.explanation ? '正解と解説' : '正解';
     el('exp-answer').textContent = data?.answer || '';
     el('exp-text').textContent = data?.explanation || '';
   }
@@ -174,23 +197,58 @@
     el('aud-who').textContent = who ? who.nickname + 'さんが回答中' : '次の問題まで';
     const start = performance.now();
     const duration = deadline - (s.serverNow ?? Date.now());
+    const limit = who ? s.answerMs || 10000 : 30000;
     const tick = () => {
-      const remain = Math.max(0, Math.ceil((duration - (performance.now() - start)) / 1000));
+      const ms = Math.max(0, duration - (performance.now() - start));
+      const remain = Math.ceil(ms / 1000);
+      if (ms <= 3000 && ms > 0) show.countdown(deadline, ms);
+      el('aud-answer').style.setProperty('--remaining', Math.min(100, ms * 100 / limit) + '%');
+      el('aud-answer').classList.toggle('closing', remain <= 3);
       el('aud-timer').textContent = String(remain);
       if (!remain) clearInterval(timer);
     };
     tick();
     if (duration > 0) timer = setInterval(tick, 250);
   }
+  function studioView(s) {
+    if (s.results) return 'results';
+    if (!s.questionActive) return s.qNumber ? 'standby' : 'waiting';
+    if (s.questionSettled) return 'solution';
+    if (s.answeringId) return 'answering';
+    return s.questionStartedAt ? 'asking' : 'intro';
+  }
+  function changeScene(s) {
+    const view = studioView(s);
+    const waiting = view === 'waiting';
+    document.body.dataset.view = view;
+    document.body.dataset.mode = s.answerFormat?.type || 'oral';
+    question.classList.toggle('revealing', Boolean(s.revealing));
+    el('welcome').hidden = !waiting;
+    el('lobby').hidden = !waiting;
+    el('attendees').hidden = !waiting;
+    el('buzz-order').hidden = waiting;
+    if (waiting) {
+      const players = s.players.filter(p => p.connected !== false);
+      el('aud-count').textContent = players.length + '人';
+      list('attendee-list', players.map(p => {
+        const item = document.createElement('li');
+        item.textContent = p.nickname;
+        return item;
+      }), '参加者を待っています。');
+    }
+  }
   socket.on('state', s => {
     if (!joined || s.code !== code) return;
+    show.update(s, state);
     state = s;
+    changeScene(s);
     answerBoard.update(s.questionActive && !s.results ? s.answerFormat : null, s.qNumber, null, s.questionSettled ? s.explanation : null);
     motion.setEnabled(s.itemsEnabled && s.hostConnected !== false && !s.results);
     notice(s.hostConnected === false ? '司会の再接続を待っています。' : '');
     el('q-index').textContent = s.questionActive && s.qNumber ? '第' + s.qNumber + '問' : s.qNumber ? '次の問題' : '問題';
     el('phase-label').textContent = phaseName(s);
     showResults(s.results);
+    if (!s.questionVisible) question.scrollTop = 0;
     displayText(s.questionVisible || '');
     shownCharacters = s.revealIndex || 0;
     el('board-wait').hidden = Boolean(s.questionVisible);
@@ -204,12 +262,20 @@
       li.children[1].className = 'nick';
       return li;
     }), 'まだ押した人はいません。');
-    el('scores').hidden = !s.showScoreToPlayers;
+    el('scores').hidden = !s.showScoreToPlayers || !s.qNumber;
     if (s.showScoreToPlayers) list('score-list', scoreRows(s.players), '参加者を待っています。');
     else el('score-list').replaceChildren();
     explanation(s.explanation);
     renderJudgement(s.lastJudgement);
     countdown(s);
+    const queue = el('queue');
+    const active = queue.querySelector('.answering');
+    if (active) {
+      const row = active.getBoundingClientRect();
+      const frame = queue.getBoundingClientRect();
+      if (row.top < frame.top) queue.scrollTop -= frame.top - row.top;
+      else if (row.bottom > frame.bottom) queue.scrollTop += row.bottom - frame.bottom;
+    } else if (!s.buzzes.length) queue.scrollTop = 0;
   });
   socket.on('reveal', ({ char, index }) => {
     if (!joined || !state || index <= shownCharacters) return;
@@ -219,6 +285,7 @@
   });
   const full = el('fullscreen');
   full.hidden = !document.fullscreenEnabled;
+  full.setAttribute('aria-pressed', 'false');
   full.addEventListener('click', async () => {
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
@@ -226,8 +293,9 @@
     } catch { notice('全画面表示に切り替えられませんでした。'); }
   });
   document.addEventListener('fullscreenchange', () => {
-    full.textContent = document.fullscreenElement ? '全画面を終了' : '全画面表示';
+    full.querySelector('span').textContent = document.fullscreenElement ? '全画面を終了' : '全画面表示';
+    full.setAttribute('aria-pressed', String(Boolean(document.fullscreenElement)));
   });
   if (/^\d{4}$/.test(code)) connectRoom();
-  else showEntry(code ? '4桁の部屋番号を入力してください。' : '投影する部屋の番号を入力してください。', Boolean(code));
+  else showEntry(code ? '4桁の部屋番号を入力してください。' : '', Boolean(code));
 })();

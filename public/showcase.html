@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <title>演出と効果音｜早押しクイズ</title>
+  <link rel="icon" href="/signal.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/theme.css">
+  <link rel="stylesheet" href="/showcase.css">
+  <script defer src="/show-art.js"></script>
+  <script defer src="/showcase.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#scenes">シーンを選ぶ</a>
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a class="brand" href="/" aria-label="早押しクイズ トップ"><span class="brand-mark" aria-hidden="true"></span><span class="brand-type">早押しクイズ</span></a>
+      <a class="help-link" href="/guide"><span aria-hidden="true">?</span>使い方</a>
+    </div>
+  </header>
+  <main>
+    <header class="gallery-title">
+      <h1>演出と効果音</h1>
+      <button id="play-all" type="button" class="btn">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h17M3 12h9M3 18h6"/><path fill="currentColor" d="M16 11v10l7-5z"/></svg>
+        <span>すべて再生</span>
+      </button>
+    </header>
+    <div class="gallery">
+      <div class="preview">
+        <div class="player">
+          <canvas id="stage" width="1280" height="720" role="img" aria-label="オープニング"></canvas>
+          <progress id="progress" aria-label="再生位置" value="0" max="1"></progress>
+          <div class="controls">
+            <button id="play" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path class="play-icon" d="M5 3v18l15-9z"/><path class="pause-icon" d="M5 3h5v18H5zM14 3h5v18h-5z"/></svg>
+              <span>再生</span>
+            </button>
+            <button id="replay" type="button" aria-label="このシーンを最初から再生" title="このシーンを最初から再生">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4 10a8.5 8.5 0 1 1 1 7"/></svg>
+            </button>
+            <span id="time" aria-hidden="true"></span>
+            <button id="mute" type="button" aria-label="消音" aria-pressed="false" title="消音">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9h4l6-5v16l-6-5H2z"/><path class="sound-icon" d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/><path class="quiet-icon" d="m16 9 6 6m0-6-6 6"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="options">
+          <span id="now" role="status"></span>
+          <label><input type="checkbox" id="reduce">動きを抑える</label>
+        </div>
+        <p id="error" role="alert" hidden>効果音を再生できませんでした。映像のみ再生します。</p>
+      </div>
+      <div id="scenes" role="group" aria-label="シーンを選んで再生"></div>
+    </div>
+    <noscript>演出を再生するには、ブラウザの JavaScript を有効にしてください。</noscript>
+  </main>
+</body>
+</html>

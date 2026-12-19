@@ -18,6 +18,7 @@
     const count = byId('team-count');
     const radios = dialog.querySelectorAll('input[type=radio]');
     const roster = byId('team-roster');
+    const namesByPlayer = new Map();
     const shuffle = byId('team-shuffle');
     const save = byId('team-save');
     const off = byId('team-off');
@@ -85,6 +86,10 @@
     function member(player, team) {
       const row = node('li');
       const name = node('span', player.nickname);
+      if (window.QuizAvatar) {
+        name.prepend(QuizAvatar.badge(player, 28));
+        namesByPlayer.set(player.id, name);
+      }
       row.append(name);
       if (!player.connected) {
         name.append(node('small', '接続待ち'));
@@ -112,6 +117,7 @@
     }
     function renderMembers() {
       const current = sameCount();
+      namesByPlayer.clear();
       Array.from(roster.children).forEach((card, index) => {
         const team = current && state.teams[index];
         const people = team ? state.players.filter(p => p.teamId === team.id) : [];
@@ -231,6 +237,13 @@
               return p.id !== old.id || p.teamId !== old.teamId || p.nickname !== old.nickname || p.connected !== old.connected;
             }) || state.teams?.some((t, i) => t.representativeId !== prev.teams[i].representativeId)) {
           renderMembers();
+        } else if (namesByPlayer.size) {
+          // Changing a portrait must not dismiss the host's open move menu.
+          state.players.forEach((p, i) => {
+            if (p.avatar !== prev.players[i].avatar) {
+              namesByPlayer.get(p.id)?.firstElementChild.replaceWith(QuizAvatar.badge(p, 28));
+            }
+          });
         }
       }
     };

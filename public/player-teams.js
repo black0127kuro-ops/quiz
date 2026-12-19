@@ -10,6 +10,15 @@
   cue.className = 'squad-cue';
   let priorRoster;
   let current;
+  const personKeys = new WeakMap();
+
+  function showPerson(label, text, player) {
+    const key = JSON.stringify([text, player?.avatar]);
+    if (personKeys.get(label) === key) return;
+    personKeys.set(label, key);
+    label.textContent = text;
+    if (window.QuizAvatar?.has(player)) label.prepend(QuizAvatar.badge(player, 26));
+  }
 
   // Use the same eight-sticker system and room broadcast as the reaction drawer.
   for (const button of support.querySelectorAll('[data-cheer]')) {
@@ -44,7 +53,7 @@
   function drawRoster(state, myTeam) {
     // Keep the list stable when only the question clock or the scores change.
     const key = JSON.stringify([myTeam.id, state.teams.map(t => [t.id, t.name, t.representativeId]),
-      state.players.map(p => [p.id, p.teamId, p.connected, p.nickname])]);
+      state.players.map(p => [p.id, p.teamId, p.connected, p.nickname, p.avatar])]);
     if (key === priorRoster) return;
     priorRoster = key;
     const rows = [];
@@ -57,6 +66,7 @@
         const el = document.createElement('span');
         el.textContent = p.nickname + (!p.connected ? '（再接続待ち）' :
           p.id === team.representativeId ? '（代表）' : '');
+        if (window.QuizAvatar) el.prepend(QuizAvatar.badge(p, 27));
         names.append(el);
       }
       const head = document.createElement('strong');
@@ -103,13 +113,13 @@
     const first = racing && view.buzz;
     outcome.hidden = !first || !!state.results;
     if (outcome.hidden) {
-      outcome.textContent = '';
+      showPerson(outcome, '');
       return;
     }
     const points = state.showScoreToPlayers && Number.isFinite(first.points) ? (first.points > 0 ? '　＋' : '　') + first.points + '点' : '';
     const who = first.socketId === id ? 'あなた' : first.nickname + 'さん';
     const text = who + 'が' + view.order + '番目に正解！' + points;
-    if (outcome.textContent !== text) outcome.textContent = text;
+    showPerson(outcome, text, view.members.find(p => p.id === first.socketId));
     outcome.dataset.kind = 'correct';
     outcome.classList.toggle('first', view.order === 1);
   }
@@ -163,10 +173,14 @@
 
     support.hidden = Boolean(!state.hostConnected || state.results || state.answeringId === id ||
       (live && state.race?.eligibleIds.includes(id)));
-    $('squad-cheer').textContent = racing && buzz ? 'チームの正解に拍手！'
-      : live && used && buzz && buzz.socketId !== id && !state.missed?.includes(buzz.socketId)
-      ? buzz.nickname + 'さんを応援しよう'
-      : live && relay && !eligible && repName && !used ? repName + 'を応援しよう' : '仲間に声援を送ろう';
+    const cheeringBuzz = live && used && buzz && buzz.socketId !== id && !state.missed?.includes(buzz.socketId);
+    const cheeringRep = live && relay && !eligible && repName && !used;
+    const cheer = racing && buzz ? 'チームの正解に拍手！'
+      : cheeringBuzz ? buzz.nickname + 'さんを応援しよう'
+      : cheeringRep ? repName + 'を応援しよう' : '仲間に声援を送ろう';
+    const teammate = cheeringBuzz || (racing && buzz) ? members.find(p => p.id === buzz.socketId)
+      : cheeringRep ? view.rep : null;
+    showPerson($('squad-cheer'), cheer, teammate);
 
     const won = racing ? Boolean(buzz) : state.lastJudgement?.type === 'correct' && state.lastJudgement.teamId === team.id;
     const scored = won && !state.results && !changed && previous?.qNumber === state.qNumber &&

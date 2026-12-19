@@ -307,3 +307,15 @@
   content:""; position:absolute; right:5px; top:5px; width:15px; height:15px;
   background: var(--accent); clip-path:polygon(0 49%,15% 33%,37% 57%,86% 8%,100% 23%,37% 85%);
 }
+#seat-avatar { width: 42px; height: 42px; }
+#me-nick { min-width: 0; overflow-wrap: anywhere; }
+#lobby-list .avatar-badge { --avatar-size: 35px; }
+.player-page .nick > .avatar-badge { margin-right: .35em; vertical-align: middle; }
+.player-page .seat-list .nick { min-width: 0; overflow-wrap: anywhere; }
+@media(max-width: 760px) {
+  .player-page .participant-name { display:grid; grid-template-columns:auto minmax(0, 1fr); align-items:center; gap:0 8px; }
+  #seat-avatar { grid-column:1; grid-row:1 / 3; --avatar-size:36px; width:38px; }
+  #me-nick { line-height:1.3; }
+  .player-page .me-score-wrap { grid-column:2; line-height:1.4; }
+  #lobby-list .avatar-badge { --avatar-size: 29px; }
+}

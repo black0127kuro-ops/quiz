@@ -53,6 +53,33 @@
   const connection = document.getElementById('connection');
   let joined = false;
   let restoringText = false;
+  const portrait = document.getElementById('seat-avatar');
+  let entryAvatar;
+  try {
+    const choice = JSON.parse(sessionStorage.getItem('entryAvatar'));
+    if (choice?.room === code && (choice.avatar === '' || window.QuizAvatarArt?.valid(choice.avatar))) entryAvatar = choice;
+    sessionStorage.removeItem('entryAvatar');
+  } catch { /* An unreadable preference should never block a seat. */ }
+  const maker = window.QuizAvatar && window.QuizAvatarArt && window.QuizAvatarMaker?.mount({
+    trigger: portrait, nickname: () => document.getElementById('me-nick').textContent,
+    value: entryAvatar?.avatar, save: updateAvatar
+  });
+  portrait.hidden = !maker;
+  function updateAvatar(avatar) {
+    return new Promise((resolve, reject) => {
+      if (!joined || !socket.connected) return reject(new Error('接続が戻ったらもう一度お試しください。'));
+      socket.timeout(5000).emit('setAvatar', { avatar }, (error, res) => {
+        if (!error && res?.ok && res.avatar === avatar) return resolve();
+        reject(new Error(res?.error === 'rate_limited'
+          ? '変更が続いています。少し待ってからもう一度お試しください。'
+          : 'アバターの変更を確認できませんでした。もう一度お試しください。'));
+      });
+    });
+  }
+  function allowAvatar(state) {
+    portrait.disabled = !joined || Boolean(state?.questionActive && !state.questionSettled && !state.results);
+    if (portrait.disabled) maker?.pause();
+  }
   function backToEntry(message) {
     saveDraft(null);
     clearMotion();
@@ -70,7 +97,8 @@
     rate_limited: '少し時間を置いて、もう一度参加してください。'
   };
   socket.on('connect', () => {
-    socket.timeout(10000).emit('joinRoom', { code, nickname: nick, playerToken: sessionStorage.getItem(tokenKey) }, (error, res) => {
+    const playerToken = sessionStorage.getItem(tokenKey);
+    socket.timeout(10000).emit('joinRoom', { code, nickname: nick, playerToken, avatar: maker?.value || '' }, (error, res) => {
       if (error) {
         if (socket.connected) socket.disconnect().connect();
         return;
@@ -90,6 +118,19 @@
       restoringText = Boolean(res.itemEffects);
       applyItemVisuals();
       joined = true;
+      maker?.sync(res.avatar);
+      allowAvatar(lastState);
+      // A return link restores the seat. Only an explicit edit at the entrance overrides it.
+      if (playerToken && entryAvatar?.edited && entryAvatar.avatar !== res.avatar) {
+        const selected = entryAvatar.avatar;
+        updateAvatar(selected).then(() => maker?.sync(selected)).catch(err => {
+          if (joined) {
+            connection.hidden = false;
+            connection.textContent = err.message;
+          }
+        });
+      }
+      entryAvatar = null;
       connection.hidden = true;
       submittedTurn = null;
     });
@@ -97,6 +138,7 @@
   function showConnection(text) {
     clearMotion();
     joined = false;
+    allowAvatar(lastState);
     connection.textContent = text;
     connection.hidden = false;
     hideAnswerBanner();
@@ -416,7 +458,7 @@
   document.addEventListener('keydown', (event) => {
     keyboardMode = true;
     if (event.defaultPrevented || event.isComposing || event.code !== 'Space' || event.repeat ||
-        event.ctrlKey || event.metaKey || event.altKey || resultsDialog.open || leaveDialog.open) return;
+        event.ctrlKey || event.metaKey || event.altKey || resultsDialog.open || leaveDialog.open || maker?.active) return;
     if (event.target !== buzzBtn && event.target.closest?.('button, a, input, textarea, select, summary, [contenteditable]')) return;
     if (buzzBtn.disabled) return;
     event.preventDefault();
@@ -462,14 +504,18 @@
       if (!row) {
         row = document.createElement('li');
         row.dataset.id = player.id;
-        const avatar = document.createElement('span');
-        avatar.className = 'member-initial';
-        avatar.setAttribute('aria-hidden', 'true');
-        avatar.textContent = Array.from(player.nickname)[0];
         const label = document.createElement('span');
         label.textContent = player.nickname;
         const tag = document.createElement('small');
-        row.append(avatar, label, tag);
+        row.append(document.createElement('span'), label, tag);
+      }
+      if (row.dataset.avatar !== (player.avatar || '')) {
+        row.dataset.avatar = player.avatar || '';
+        if (window.QuizAvatar) {
+          const avatar = QuizAvatar.badge(player);
+          if (!player.avatar) avatar.classList.add('member-initial');
+          row.firstElementChild.replaceWith(avatar);
+        }
       }
       if (lobbyList.children[index] !== row) lobbyList.insertBefore(row, lobbyList.children[index] || null);
       oldRows.delete(player.id);
@@ -490,6 +536,8 @@
         (previous?.race && (state.questionSettled || state.qNumber !== previous.qNumber ||
          !state.race || state.race.submittedIds.includes(myPlayerId)))) saveDraft(null);
     lastState = state;
+    allowAvatar(state);
+    if (state.results && !resultsShown) maker?.pause();
     const motionEnabled = state.itemsEnabled && state.hostConnected !== false && !state.results;
     motion.setEnabled(motionEnabled);
     handMotion.setEnabled(motionEnabled);
@@ -527,7 +575,7 @@
     QuizTeamSeat.update(state, previous, myPlayerId);
     renderRanking(state);
     if (state.showScoreToPlayers) renderScoreboard(state);
-    else scoreList.replaceChildren();
+    else { scoreList.replaceChildren(); scoreList.scoreSignature = null; }
     if (state.hostConnected || ongoingRace(state)) {
       updateAnswerBanner(state);
       updateAutoBanner(state);
@@ -568,6 +616,7 @@
 
     const me = state.players.find(p => p.id === myPlayerId);
     if (me) meScore.textContent = me.score || 0;
+    if (me && maker && maker.value !== (me.avatar || '')) maker.sync(me.avatar);
 
     updateItemsPanelsVisibility();
     renderItemsGrid();
@@ -771,6 +820,7 @@
   viewResults.addEventListener('click', () => resultsDialog.showModal());
   function showResults(players) {
     clearMotion();
+    if (!resultsShown) maker?.pause();
     viewResults.hidden = false;
     const sorted = rankPlayers(players);
     const squad = QuizTeamSeat.current;
@@ -858,6 +908,8 @@
         <span class="pos">${i + 1}</span>
         <span class="nick">${escapeHtml(b.nickname)}${b.socketId === myPlayerId ? '（あなた）' : ''}</span>
         <span class="time">${b.time.toFixed(state.race ? 3 : 2)} 秒</span>`;
+      const player = state.players.find(p => p.id === b.socketId);
+      if (window.QuizAvatar?.has(player)) li.querySelector('.nick').prepend(QuizAvatar.badge(player, 26));
       if (team) li.querySelector('.nick').prepend(QuizTeams.badge(team), ' ');
       if (racing) {
         li.dataset.place = i + 1;
@@ -884,6 +936,9 @@
   }
   function renderScores(list, players) {
     const squad = QuizTeamSeat.current;
+    const signature = JSON.stringify([myPlayerId, squad?.team.id, players.map(p => [p.id, p.nickname, p.score, p.avatar])]);
+    if (list.scoreSignature === signature) return;
+    list.scoreSignature = signature;
     const rows = players.map(p => {
       const li = document.createElement('li');
       const mine = p.id === (squad?.team.id || myPlayerId);
@@ -894,7 +949,10 @@
       if (squad) {
         nick.append(QuizTeams.badge({ id: p.id, name: p.nickname }));
         if (mine) nick.append('（自分の組）');
-      } else nick.textContent = p.nickname + (mine ? '（あなた）' : '');
+      } else {
+        if (window.QuizAvatar?.has(p)) nick.append(QuizAvatar.badge(p, 28));
+        nick.append(p.nickname + (mine ? '（あなた）' : ''));
+      }
       return li;
     });
     list.replaceChildren(...rows);

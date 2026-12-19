@@ -16,7 +16,12 @@
     if (text !== undefined) element.textContent = text;
     return element;
   };
-  let raceTimer, boardKey;
+  let raceTimer, boardKey, rosterKey, lineupKey;
+  const repOf = (s, team) => s.players.find(p => p.id === team.representativeId);
+  function repKey(s, team) {
+    const p = repOf(s, team);
+    return [nextTurn(s), team.representativeId, p?.nickname, p?.avatar];
+  }
 
   function tag(team) {
     const label = node('strong', 'race-tag');
@@ -27,6 +32,10 @@
   }
 
   function roster(s) {
+    const key = JSON.stringify([s.teamRule, s.teamScoring, s.teams.map(t => [t.id, t.name, t.representativeId]),
+      s.players.map(p => [p.id, p.teamId, p.nickname, p.avatar, p.connected])]);
+    if (key === rosterKey) return;
+    rosterKey = key;
     const relay = representatives(s);
     const members = el('team-members');
     const connected = s.players.filter(p => p.connected !== false).length;
@@ -46,6 +55,7 @@
       const names = node('div', 'roster-names');
       for (const p of players) {
         const member = node('span', '', p.nickname);
+        if (window.QuizAvatar) member.prepend(QuizAvatar.badge(p, '1.65em'));
         if (relay && p.id === team.representativeId) {
           member.className = 'roster-starter';
           member.prepend(node('small', '', '代表'));
@@ -59,22 +69,32 @@
   }
 
   function representative(s, team) {
-    const player = s.players.find(p => p.id === team.representativeId);
-    const text = (nextTurn(s) ? '次の代表　' : '代表　') + (player?.nickname || '待機中');
-    const rep = node('small', 'race-relay', text);
-    rep.title = text;
+    const player = repOf(s, team);
+    const caption = nextTurn(s) ? '次の代表' : '代表';
+    const rep = node('small', 'race-relay');
+    const label = node('span', 'rep-caption', caption);
+    label.dataset.short = nextTurn(s) ? '次' : '今';
+    rep.append(label, player?.nickname || '待機中');
+    rep.title = rep.textContent;
+    if (window.QuizAvatar?.has(player)) rep.prepend(QuizAvatar.badge(player, '1.22em'));
     return rep;
   }
 
   // Give the class a neutral, unsorted lineup while totals are private.
   function lineup(s) {
     const relay = representatives(s);
+    const key = JSON.stringify(s.teams.map(t => [t.id, t.name, relay ? repKey(s, t) : online(s, t).length]));
+    if (key === lineupKey) return;
+    lineupKey = key;
     el('lineup-title').textContent = relay ? (nextTurn(s) ? '次の代表' : '今回の代表') : 'チーム';
     el('lineup-list').replaceChildren(...s.teams.map(team => {
       const item = node('li', 'lineup-team');
-      const player = s.players.find(p => p.id === team.representativeId);
+      const player = repOf(s, team);
       const name = relay ? player?.nickname || '待機中' : online(s, team).length + '人';
-      item.append(tag(team), node('b', 'lineup-value', name));
+      const value = node('b', 'lineup-value', name);
+      if (relay && window.QuizAvatar?.has(player)) value.prepend(QuizAvatar.badge(player, '1.38em'));
+      value.title = name;
+      item.append(tag(team), value);
       return item;
     }));
   }
@@ -92,7 +112,8 @@
     const rows = s.buzzes.map((b, i) => {
       const team = find(s, b.teamId);
       const points = s.showScoreToPlayers && Number.isFinite(b.points) ? b.points : null;
-      const key = JSON.stringify([b.teamId, team?.name, b.nickname, b.time, points]);
+      const player = s.players.find(p => p.id === b.socketId);
+      const key = JSON.stringify([b.teamId, team?.name, b.nickname, player?.avatar, b.time, points]);
       const current = queue.children[i];
       if (sameQuestion && current?.dataset.key === key) return current;
       const row = node('li', 'finish-row');
@@ -101,6 +122,7 @@
       row.dataset.place = i + 1;
       row.style.setProperty('--race-color', QuizTeams.color(team));
       const person = node('div', 'finish-person');
+      if (window.QuizAvatar?.has(player)) person.append(QuizAvatar.badge(player, '1.94em'));
       if (team) person.append(tag(team));
       person.append(node('small', 'finish-name', b.nickname));
       const result = node('div', 'finish-value');
@@ -178,7 +200,7 @@
     const teams = QuizTeams.standings(s);
     // Do not restart a score animation on a buzz, reconnect, or timer update.
     const key = JSON.stringify(teams.map(t => [t.id, t.name, t.score,
-      representatives(s) ? [nextTurn(s), t.representativeId] : null]));
+      representatives(s) ? repKey(s, t) : null]));
     if (key === boardKey) return;
     const before = boardKey && previous?.showScoreToPlayers ? QuizTeams.standings(previous) : [];
     boardKey = key;
@@ -240,6 +262,7 @@
 
   function clear() {
     clearRace();
+    rosterKey = lineupKey = null;
     document.body.classList.remove('team-show');
     el('team-roster').hidden = el('team-rule').hidden = el('team-lineup').hidden = true;
     el('team-members').replaceChildren();

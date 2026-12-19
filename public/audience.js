@@ -22,6 +22,19 @@
   let timer = null;
   let shownCharacters = 0;
   let joined = false;
+  let drawings = new WeakMap();
+
+  // Preserve the existing faces and list positions when the server sends
+  // unrelated changes, such as another team's submission or the clock.
+  function changed(node, fields) {
+    const key = JSON.stringify(fields);
+    if (drawings.get(node) === key) return false;
+    drawings.set(node, key);
+    return true;
+  }
+  function portrait(node, p, size) {
+    if (p && window.QuizAvatar) node.prepend(QuizAvatar.badge(p, size));
+  }
 
   function notice(message) {
     const entry = document.body.dataset.view === 'entry';
@@ -41,6 +54,7 @@
     answerBoard.update(null, 0, null, null);
     joined = false;
     state = null;
+    drawings = new WeakMap();
     shownCharacters = 0;
     clearInterval(timer);
     socket.disconnect();
@@ -139,21 +153,41 @@
     }
     ol.replaceChildren(...rows);
   }
-  function scoreRows(players) {
-    const sorted = [...players].sort((a, b) => b.score - a.score);
+  function peopleList(id, players, emptyMessage) {
+    const ol = el(id);
+    const waiting = id === 'attendee-list';
+    const sorted = waiting ? players : [...players].sort((a, b) => b.score - a.score);
+    if (!sorted.length) {
+      if (!ol.querySelector('.empty-row')) list(id, [], emptyMessage);
+      return;
+    }
     let rank = 0;
-    return sorted.map((p, i) => {
-      if (i === 0 || p.score !== sorted[i - 1].score) rank = i + 1;
-      const item = row(rank + '位', p.nickname, p.score + ' 点');
-      item.dataset.rank = rank;
-      return item;
+    sorted.forEach((p, i) => {
+      if (!waiting && (i === 0 || p.score !== sorted[i - 1].score)) rank = i + 1;
+      const old = ol.children[i];
+      const key = JSON.stringify([p.nickname, p.avatar, waiting ? null : p.score, rank]);
+      if (old && drawings.get(old) === key) return;
+      const item = waiting ? document.createElement('li') : row(rank + '位', p.nickname, p.score + ' 点');
+      if (waiting) {
+        item.textContent = p.nickname;
+        portrait(item, p, '1.72em');
+      } else {
+        item.dataset.rank = rank;
+        item.children[1].className = 'nick';
+        portrait(item.children[1], p, '1.46em');
+      }
+      drawings.set(item, key);
+      if (old) old.replaceWith(item);
+      else ol.append(item);
     });
+    while (ol.children.length > sorted.length) ol.lastElementChild.remove();
   }
   function showResults(players) {
     const active = Array.isArray(players);
     el('final-results').hidden = !active;
     el('broadcast').hidden = active || !joined;
     if (active) {
+      if (!changed(el('podium'), [QuizTeamStage.active(state), players])) return;
       const leaders = players.filter(p => p.score === players[0].score);
       const winner = el('winner-line');
       if (QuizTeamStage.active(state)) {
@@ -161,10 +195,14 @@
         list('podium', QuizTeamStage.raceRows(state, players, true), '参加チームはありません。');
       } else {
         winner.textContent = !leaders.length ? '' : leaders.length === 1 ? leaders[0].nickname + 'さんが優勝' : leaders.length + '人が同点優勝';
-        list('podium', scoreRows(players), '参加者はいません。');
+        if (leaders.length === 1) portrait(winner, leaders[0], '1.6em');
+        peopleList('podium', players, '参加者はいません。');
       }
     }
-    else if (el('podium').childElementCount) el('podium').replaceChildren();
+    else if (el('podium').childElementCount) {
+      drawings.delete(el('podium'));
+      el('podium').replaceChildren();
+    }
   }
   function explanation(data) {
     el('explanation').hidden = !data?.answer && !data?.explanation;
@@ -177,6 +215,7 @@
     const note = el('judge-note');
     note.hidden = !judgement;
     if (!judgement) {
+      drawings.delete(note);
       note.textContent = '';
       return;
     }
@@ -188,7 +227,10 @@
     const showPoints = correct && state?.showScoreToPlayers && Number.isFinite(judgement.points);
     note.dataset.kind = correct ? 'correct' : 'wrong';
     const text = name + '　' + verdict + (showPoints ? '　' + (judgement.points >= 0 ? '+' : '') + judgement.points + ' 点' : '');
-    if (note.textContent !== text) note.textContent = text;
+    if (changed(note, [text, player?.avatar])) {
+      note.textContent = text;
+      if (player && window.QuizAvatar?.has(player)) portrait(note, player, '1.55em');
+    }
   }
 
   function phaseName(s) {
@@ -214,7 +256,12 @@
     el('aud-answer').hidden = !deadline || (!racing && !s.hostConnected) || !joined;
     if (el('aud-answer').hidden) return;
     const team = QuizTeamStage.find(s, who?.teamId);
-    if (!racing) el('aud-who').textContent = who ? (team ? team.name + '　' : '') + who.nickname + 'さんが回答中' : '次の問題まで';
+    const label = el('aud-who');
+    if (racing) drawings.delete(label);
+    else if (changed(label, [team?.name, who?.nickname, who?.avatar])) {
+      label.textContent = who ? (team ? team.name + '　' : '') + who.nickname + 'さんが回答中' : '次の問題まで';
+      portrait(label, who, '1.7em');
+    }
     const start = performance.now();
     const duration = deadline - (s.serverNow ?? Date.now());
     const limit = racing ? Math.max(1, deadline - s.questionStartedAt) : who ? s.answerMs || 10000 : 30000;
@@ -256,12 +303,24 @@
     if (!el('attendees').hidden) {
       const players = s.players.filter(p => p.connected !== false);
       el('aud-count').textContent = players.length + '人';
-      list('attendee-list', players.map(p => {
-        const item = document.createElement('li');
-        item.textContent = p.nickname;
-        return item;
-      }), '参加者を待っています。');
+      peopleList('attendee-list', players, '参加者を待っています。');
     }
+  }
+  function buzzOrder(s) {
+    const people = s.buzzes.map(b => s.players.find(p => p.id === b.socketId));
+    if (!changed(el('queue'), [s.buzzes, s.answeringId, s.missed,
+      people.map(p => p?.avatar), s.teams?.map(t => t.name)])) return;
+    list('queue', s.buzzes.map((b, i) => {
+      const li = row(i + 1, b.nickname, b.time.toFixed(2) + ' 秒');
+      li.classList.toggle('answering', b.socketId === s.answeringId);
+      li.classList.toggle('missed', s.missed.includes(b.socketId));
+      const name = li.children[1];
+      name.className = 'nick';
+      portrait(name, people[i], '1.42em');
+      const team = QuizTeamStage.find(s, b.teamId);
+      if (team) name.prepend(QuizTeamStage.tag(team));
+      return li;
+    }), 'まだ押した人はいません。');
   }
   socket.on('state', s => {
     if (!joined || s.code !== code) return;
@@ -284,19 +343,13 @@
     el('board-wait').textContent = !s.race && s.buzzes.length && !s.revealIndex && !s.revealing ? '問題文が出る前に早押しがありました。'
       : s.questionSettled ? 'この問題の受付は終了しました。'
       : s.questionActive ? '問題文を表示します。' : s.qNumber ? '次の出題を待っています。' : '最初の問題を待っています。';
-    if (s.race) QuizTeamStage.finishOrder(s, previous);
-    else list('queue', s.buzzes.map((b, i) => {
-      const li = row(i + 1, b.nickname, b.time.toFixed(2) + ' 秒');
-      li.classList.toggle('answering', b.socketId === s.answeringId);
-      li.classList.toggle('missed', s.missed.includes(b.socketId));
-      li.children[1].className = 'nick';
-      const team = QuizTeamStage.find(s, b.teamId);
-      if (team) li.children[1].replaceChildren(QuizTeamStage.tag(team), document.createTextNode(b.nickname));
-      return li;
-    }), 'まだ押した人はいません。');
+    if (s.race) {
+      drawings.delete(el('queue'));
+      QuizTeamStage.finishOrder(s, previous);
+    } else buzzOrder(s);
     if (!QuizTeamStage.active(s)) {
       el('scores').hidden = !s.showScoreToPlayers || !s.qNumber;
-      if (s.showScoreToPlayers) list('score-list', scoreRows(s.players), '参加者を待っています。');
+      if (s.showScoreToPlayers && s.qNumber) peopleList('score-list', s.players, '参加者を待っています。');
       else el('score-list').replaceChildren();
     }
     explanation(s.explanation);

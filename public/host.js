@@ -2179,20 +2179,7 @@
     hostCurrentIndex = state.currentIndex;
     updateControls();
 
-    playerCount.textContent = state.players.filter(p => p.connected !== false).length;
-    playersList.innerHTML = '';
-    state.players.forEach(p => {
-      const el = document.createElement('span');
-      el.className = 'chip';
-      el.textContent = p.nickname;
-      if (p.connected === false) {
-        el.classList.add('away');
-        el.append('（再接続待ち）');
-      }
-      const team = teamOf(state, p.teamId);
-      if (team) el.prepend(QuizTeams.mark(team));
-      playersList.appendChild(el);
-    });
+    renderPlayers(state);
 
     // 判定後は早押し前に表示待ちだった文字も含め、配信された全文を表示する。
     if (state.questionSettled && (titleActive || revealReplayTimer)) clearTitleOverlay();
@@ -2242,6 +2229,7 @@
     updateRaceBanner(state);
     updateAutoBanner(state);
     if (state.results && !resultsBackdrop.open) showResults(state.results, false);
+    else if (state.results) renderPodium(state.results);
     if (!state.results && resultsBackdrop.open) closeModal('results-backdrop');
     if (state.explanation) showExplanation(state.explanation);
     else hideExplanationBanner();
@@ -2469,10 +2457,43 @@
     }, 1800);
   }
 
+  // Keep badges in place during timer ticks, score changes and reconnects.
+  const drawn = new WeakMap();
+  function needsDraw(node, fields) {
+    const key = JSON.stringify(fields);
+    if (drawn.get(node) === key) return false;
+    drawn.set(node, key);
+    return true;
+  }
+  function portrait(node, player, size) {
+    if (window.QuizAvatar && player) node.prepend(QuizAvatar.badge(player, size));
+  }
+  function renderPlayers(state) {
+    playerCount.textContent = state.players.filter(p => p.connected !== false).length;
+    state.players.forEach((player, i) => {
+      const chip = playersList.children[i] || document.createElement('span');
+      const team = teamOf(state, player.teamId);
+      if (!needsDraw(chip, [player.nickname, player.avatar, player.connected, team?.id, team?.name])) return;
+      chip.className = 'chip';
+      chip.textContent = player.nickname;
+      if (player.connected === false) {
+        chip.classList.add('away');
+        chip.append('（再接続待ち）');
+      }
+      portrait(chip, player, 26);
+      if (team) chip.prepend(QuizTeams.mark(team));
+      chip.title = (team ? team.name + '　' : '') + player.nickname;
+      if (!chip.parentNode) playersList.append(chip);
+    });
+    while (playersList.children.length > state.players.length) playersList.lastElementChild.remove();
+  }
   function renderRanking(state) {
     const race = !!state.race || (state.teamScoring === 'race' && (!state.questionActive || state.answerFormat?.type !== 'oral'));
     document.getElementById('ranking-title').textContent = race ? '正解順' : '早押し順';
-    rankingList.innerHTML = '';
+    const people = state.buzzes.map(b => state.players.find(p => p.id === b.socketId));
+    if (!needsDraw(rankingList, [race, !!state.race, state.questionSettled, state.answeringId,
+      state.missed, state.buzzes, people.map(p => p?.avatar), state.teams?.map(t => t.name)])) return;
+    rankingList.replaceChildren();
     state.buzzes.forEach((b, i) => {
       const li = document.createElement('li');
       if (state.answeringId === b.socketId) li.classList.add('answering');
@@ -2482,6 +2503,7 @@
         <span class="nick">${escapeHtml(b.nickname)}</span>
         <span class="time">${b.time.toFixed(state.race ? 3 : 2)} 秒</span>`;
       const team = teamOf(state, b.teamId);
+      portrait(li.querySelector('.nick'), people[i], 26);
       if (team) li.querySelector('.nick').prepend(QuizTeams.badge(team));
       if (state.race) {
         const points = document.createElement('b');
@@ -2524,13 +2546,18 @@
       const name = row.querySelector('.nick');
       const title = teams ? player.name : player.nickname;
       if (teams) {
-        name.replaceChildren(QuizTeams.badge(player));
         const member = state.players.find(p => p.id === player.representativeId);
-        const info = document.createElement('small');
-        info.textContent = member ? member.nickname : state.players.filter(p => p.teamId === player.id).length + '人';
-        name.append(info);
-      } else {
+        const detail = member ? member.nickname : state.players.filter(p => p.teamId === player.id).length + '人';
+        if (needsDraw(name, ['team', title, detail, member?.id, member?.avatar])) {
+          name.replaceChildren(QuizTeams.badge(player));
+          const info = document.createElement('small');
+          info.textContent = detail;
+          portrait(info, member, 20);
+          name.append(info);
+        }
+      } else if (needsDraw(name, ['solo', title, player.avatar, player.connected])) {
         name.textContent = title;
+        portrait(name, player, 28);
         if (player.connected === false) {
           const away = document.createElement('small');
           away.textContent = '再接続待ち';
@@ -2562,9 +2589,13 @@
     if (lastState) {
       const p = lastState.players.find(p => p.id === socketId);
       const b = lastState.buzzes.find(b => b.socketId === socketId);
-      whoEl.textContent = (p && p.nickname) || (b && b.nickname) || '?';
+      const name = p?.nickname || b?.nickname || '?';
       const team = teamOf(lastState, p?.teamId || b?.teamId);
-      if (team) whoEl.prepend(QuizTeams.badge(team));
+      if (needsDraw(whoEl, [name, p?.avatar, team?.id, team?.name])) {
+        whoEl.textContent = name;
+        portrait(whoEl, p, 36);
+        if (team) whoEl.prepend(QuizTeams.badge(team));
+      }
     }
     if (answerInterval) clearInterval(answerInterval);
     const update = () => {
@@ -2655,9 +2686,8 @@
     setTimeout(() => flash.classList.remove(kind), 700);
   }
 
-  function showResults(players, sound) {
-    clearTitleOverlay();
-    motion.clear();
+  function renderPodium(players) {
+    if (!needsDraw(podiumEl, [inTeams(lastState), players])) return;
     document.getElementById('results-title').textContent = inTeams(lastState) ? 'チーム戦の結果' : '結果発表';
     const sorted = [...players].sort((a, b) => b.score - a.score);
     let rank = 0;
@@ -2670,15 +2700,22 @@
       row.innerHTML = '<span class="medal">' + rank + '位</span><span class="nick">' + escapeHtml(player.nickname) + '</span><span class="pts">' + player.score + '点</span>';
       const team = teamOf(lastState, player.id);
       if (team) row.querySelector('.nick').prepend(QuizTeams.mark(team));
+      else if (!inTeams(lastState)) portrait(row.querySelector('.nick'), player, rank === 1 ? 46 : 34);
       podiumEl.appendChild(row);
     });
     if (!sorted.length) podiumEl.textContent = '参加者はまだいません。';
+  }
+
+  function showResults(players, sound) {
+    clearTitleOverlay();
+    motion.clear();
+    renderPodium(players);
     resultsActions.style.display = '';
     openModal('results-backdrop');
     if (sound) {
       stopResultsCue();
       QuizSound.stopAll();
-      if (!sorted.length) return;
+      if (!players.length) return;
       QuizSound.startResultsBuildup();
       resultsCueTimer = setTimeout(() => {
         stopResultsCue();

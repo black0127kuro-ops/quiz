@@ -140,6 +140,12 @@ function sanitizeNickname(raw) {
     .slice(0, 20) || '名無し';
 }
 
+// Empty means the original initials. Keep the four component indices as a
+// string so a leading zero survives across reconnects and score snapshots.
+function validAvatar(value) {
+  return value === '' || (typeof value === 'string' && /^[0-9][0-5][0-7][0-7]$/.test(value));
+}
+
 function sanitizeQuestions(arr, previous) {
   const ids = new Set();
   return arr.slice(0, 200).filter(q => q && typeof q === 'object').map((q, index) => {
@@ -761,6 +767,7 @@ function publicState(room, forHost = false) {
     players: Array.from(room.players.entries()).map(([id, p]) => ({
       id,
       nickname: p.nickname,
+      ...(p.avatar ? { avatar: p.avatar } : {}),
       ...(p.teamId ? { teamId: p.teamId } : {}),
       connected: !!p.socketId,
       ...(showScores ? { score: p.score } : {})
@@ -1436,7 +1443,7 @@ io.on('connection', (socket) => {
     socket.emit('state',publicState(room));
   });
 
-  socket.on('joinRoom', ({ code, nickname, playerToken }, ack) => {
+  socket.on('joinRoom', ({ code, nickname, playerToken, avatar = '' }, ack) => {
     const room = findRoom(code);
     if (!room) {
       const allowed = checkRateLimit('join:' + clientIpFromSocket(socket), 240, 60000);
@@ -1450,8 +1457,9 @@ io.on('connection', (socket) => {
       if (playerToken) return ack({ ok:false, error:'invalid_player_token' });
       if (room.players.size >= MAX_PLAYERS_PER_ROOM) return ack({ ok:false, error:'room_full' });
       if (typeof nickname !== 'string' || !nickname.trim()) return ack({ ok:false, error:'invalid_nickname' });
+      if (!validAvatar(avatar)) return ack({ ok: false, error: 'invalid_avatar' });
       const id = 'p_' + crypto.randomBytes(16).toString('hex');
-      const p = { nickname:sanitizeNickname(nickname), score:0, joinedAt:Date.now(), token:crypto.randomBytes(32).toString('hex') };
+      const p = { nickname:sanitizeNickname(nickname), avatar, score:0, joinedAt:Date.now(), token:crypto.randomBytes(32).toString('hex') };
       p.id = id;
       p.seat = ++room.seatSerial;
       Teams.seat(room, p);
@@ -1475,11 +1483,30 @@ io.on('connection', (socket) => {
       slow2x: !!effects.slow2x,
       answerMs: playerAnswerMs(room, id)
     } : null;
-    ack({ ok: true, code: room.code, nickname: p.nickname, playerId: id, playerToken: p.token, itemEffects });
+    ack({ ok: true, code: room.code, nickname: p.nickname, avatar: p.avatar, playerId: id, playerToken: p.token, itemEffects });
     queueStateBroadcast(room);
     socket.emit('state', publicState(room));
     emitItemInventory(room,id);
     emitItemHistory(room, id);
+  });
+
+  socket.on('setAvatar', ({ avatar }, ack) => {
+    const { role, roomCode, playerId } = socket.data;
+    const room = rooms.get(roomCode);
+    const player = room?.players.get(playerId);
+    if (role !== 'player' || player?.socketId !== socket.id) return ack({ ok: false, error: 'not_player' });
+    if (!validAvatar(avatar)) return ack({ ok: false, error: 'invalid_avatar' });
+    if (avatar === player.avatar) return ack({ ok: true, avatar });
+    // Limit changes per seat, not per shared classroom network.
+    if (!checkRateLimit('avatar:' + playerId, 10, 10000)) return ack({ ok: false, error: 'rate_limited' });
+    player.avatar = avatar;
+    const result = room.results?.find(entry => entry.id === playerId);
+    if (result) {
+      if (avatar) result.avatar = avatar;
+      else delete result.avatar;
+    }
+    queueStateBroadcast(room);
+    ack({ ok: true, avatar });
   });
 
   socket.on('leaveRoom', (_payload, ack) => {
@@ -1817,7 +1844,7 @@ io.on('connection', (socket) => {
     const room = resolveProgressRoom(socket, snapshot, ack);
     if (!room) return;
     const players = room.teams.length ? Teams.standings(room) : Array.from(room.players.entries())
-      .map(([id, p]) => ({ id, nickname: p.nickname, score: p.score || 0 }))
+      .map(([id, p]) => ({ id, nickname: p.nickname, score: p.score || 0, ...(p.avatar ? { avatar: p.avatar } : {}) }))
       .sort((a, b) => b.score - a.score);
     clearRevealTimer(room);
     stopAllQuestionTimers(room);

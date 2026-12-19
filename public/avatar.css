@@ -1,0 +1,9 @@
+.avatar-badge {
+  --badge-diameter: var(--avatar-size, var(--badge-base, 32px));
+  width: var(--badge-diameter); height: var(--badge-diameter); flex: none; display: inline-grid;
+  place-items: center; vertical-align: middle; position: relative; border-radius: 50%; line-height: 1;
+  user-select: none; pointer-events: none; isolation: isolate;
+}
+.avatar-badge > img { display: block; width: 100%; height: 100%; max-width: none; }
+.avatar-letter { background: #e2eaff; color: #243c93; font-weight: 800; overflow: hidden; }
+.avatar-letter > span { font-size: calc(var(--badge-diameter) * .52); }

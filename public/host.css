@@ -110,6 +110,21 @@
 .host-roster li:is([data-player-id], :has(.pos)) { grid-template-columns: 24px minmax(0,1fr) auto; gap: 8px; }
 .host-roster li + li { border-top: 1px solid var(--border); }
 .host-roster .nick { overflow-wrap: anywhere; }
+.host-page :is(.nick, #who-host, #team-roster) .avatar-badge { margin-right: .35em; vertical-align: middle; }
+.host-page #players-list { max-height: min(38dvh,360px); overflow-y: auto; }
+.host-page #players-list .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 10px 3px 4px;
+  font-size: 14px;
+  background: var(--panel-2);
+  border-radius: 18px;
+  overflow-wrap: anywhere;
+}
+.host-page #players-list .chip.away { color: var(--muted); }
+.host-page #players-list .chip.away .avatar-badge { opacity: .55; }
 .host-roster .time { font: 600 15px var(--font-number); font-variant-numeric: tabular-nums; }
 .host-roster .ranking li.answering { background: #fff2c8; box-shadow: none; border-radius: 6px; padding-right: 8px; }
 .host-roster .ranking li.answering .time { color: var(--text); }

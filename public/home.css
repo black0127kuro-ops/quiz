@@ -162,3 +162,13 @@
 @media (max-width:480px) {
   .practice[data-phase=best] #practice-feedback { transform: none; }
 }
+
+.entry-identity {
+  display: grid; grid-template-columns: minmax(0, 1fr) 59px; align-items: center;
+  gap: 0 clamp(10px, 1.4vw, 16px);
+}
+.entry-identity input { min-width: 0; }
+.entry-identity .av-label { font-weight: 700; text-align: center; margin-bottom: 8px; font-size: 13px; }
+#entry-avatar { justify-self: center; }
+.entry-identity.no-avatar { grid-template-columns: auto; }
+.entry-identity.no-avatar :is(.av-label, #entry-avatar) { display: none; }

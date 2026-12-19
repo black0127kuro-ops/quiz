@@ -9,11 +9,16 @@
   <link rel="icon" href="/signal.svg?v=2" type="image/svg+xml">
   <link rel="stylesheet" href="/theme.css?v=hayaoshia">
   <link rel="stylesheet" href="/buzzer-art.css">
-  <link rel="stylesheet" href="/home.css?v=rally">
+  <link rel="stylesheet" href="/home.css?v=portrait">
   <script defer src="/socket.io/socket.io.js"></script>
   <script defer src="/buzzer-art.js?v=5"></script>
   <script defer src="/buzzer-press.js"></script>
-  <script defer src="/home.js?v=rally"></script>
+  <script defer src="/avatar-art.js"></script>
+  <script defer src="/avatar.js"></script>
+  <script defer src="/avatar-maker.js"></script>
+  <script defer src="/home.js?v=portrait"></script>
+  <link rel="stylesheet" href="/avatar.css">
+  <link rel="stylesheet" href="/avatar-maker.css">
 </head>
 <body class="entry-page">
   <a class="skip-link" href="#main">参加フォームへ</a>
@@ -39,8 +44,12 @@
           <p id="code-error" class="field-error" role="alert"></p>
         </div>
         <div class="field">
-          <label for="nick">ニックネーム</label>
-          <input id="nick" name="nickname" type="text" maxlength="20" required autocomplete="nickname" enterkeyhint="go" placeholder="例　あおい" aria-describedby="nick-error">
+          <div class="entry-identity" id="avatar">
+            <label for="nick">ニックネーム</label>
+            <span class="av-label" aria-hidden="true">アバター</span>
+            <input id="nick" name="nickname" type="text" maxlength="20" required autocomplete="nickname" enterkeyhint="go" placeholder="例　あおい" aria-describedby="nick-error">
+            <button id="entry-avatar" type="button" class="avatar-trigger" aria-label="アバターを作る" aria-haspopup="dialog"></button>
+          </div>
           <p id="nick-error" class="field-error" role="alert"></p>
         </div>
         <button id="btn-join" class="entry-submit" type="submit"><span>参加する</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button>

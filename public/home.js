@@ -29,6 +29,15 @@
     byId('join-notice').textContent = storageMessage;
   }
   if (location.hash === '#host') byId('host-entry').open = true;
+  const portrait = byId('entry-avatar');
+  let edited = false;
+  const maker = window.QuizAvatar && window.QuizAvatarArt && window.QuizAvatarMaker?.mount({
+    trigger: portrait, nickname: () => nick.value, save: () => { edited = true; }
+  });
+  if (!maker) document.querySelector('.entry-identity').classList.add('no-avatar');
+  function openMaker() { if (location.hash === '#avatar') maker?.open(); }
+  window.addEventListener('hashchange', openMaker);
+  openMaker();
   let expiryTimer;
   function refreshReturnLinks() {
     clearTimeout(expiryTimer);
@@ -88,7 +97,10 @@
       nick.focus();
     }
   });
-  nick.addEventListener('input', () => fieldError(nick, ''));
+  nick.addEventListener('input', () => {
+    fieldError(nick, '');
+    if (maker && !maker.value) maker.sync('');
+  });
   function request(event, payload) {
     return new Promise((resolve, reject) => {
       checkStorage();
@@ -118,7 +130,7 @@
   }
 
   function setPending(action) {
-    join.disabled = create.disabled = Boolean(action);
+    join.disabled = create.disabled = portrait.disabled = Boolean(action);
     code.readOnly = nick.readOnly = action === 'join';
     join.firstElementChild.textContent = action === 'join' ? '部屋を確認中…' : '参加する';
     create.textContent = action === 'host' ? '準備中…' : '部屋をつくる';
@@ -145,6 +157,7 @@
       }
       sessionStorage.setItem('playerRoom', room);
       sessionStorage.setItem('playerNick', nickname);
+      if (maker) sessionStorage.setItem('entryAvatar', JSON.stringify({ room, avatar: maker.value, edited }));
       location.assign('/player?code=' + encodeURIComponent(room));
     } catch (error) {
       byId('join-notice').textContent = error instanceof DOMException ? storageMessage : error.message;
@@ -170,7 +183,11 @@
   });
   // A cached page can be restored after the host navigates back.
   window.addEventListener('pageshow', event => {
-    if (event.persisted) setPending(null);
+    if (event.persisted) {
+      setPending(null);
+      edited = false;
+      maker?.sync(QuizAvatarMaker.read());
+    }
     formatCode();
     refreshReturnLinks();
   });
@@ -264,6 +281,7 @@
     }
   }
   document.addEventListener('keydown', event => {
+    if (maker?.active) return;
     const onButton = event.target === practice;
     if ((!onButton && event.code !== 'Space') || (onButton && !['Space', 'Enter'].includes(event.code)) ||
         event.defaultPrevented || event.isComposing || event.ctrlKey || event.altKey || event.metaKey ||

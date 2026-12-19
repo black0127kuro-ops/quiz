@@ -78,6 +78,8 @@
 #squad-list strong .team-badge { flex: 1; font-size: 16px; }
 #squad-list .ours { border-color: #a6b6ff; background: #edf1ff; }
 #squad-list li div { display: flex; flex-wrap: wrap; gap: 5px 14px; margin-top: 7px; color: var(--text-2); }
+#squad-list li div > span { display: inline-flex; align-items: center; max-width: 100%; overflow-wrap: anywhere; }
+#squad-list .avatar-badge, #squad-cheer .avatar-badge, #race-outcome .avatar-badge { margin-right: 5px; }
 .race-question .seat-hardware, .race-question .shortcut-hint { display: none; }
 .race-question .button-column { text-wrap: pretty; }
 .race-question #buzz-instruction { margin: 7px auto 0; max-width: 24em; }

@@ -7,7 +7,7 @@
   <link rel="icon" href="/signal.svg?v=2" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/theme.css?v=hayaoshia">
-  <link rel="stylesheet" href="/player.css?v=studio5">
+  <link rel="stylesheet" href="/player.css?v=portrait">
   <link rel="stylesheet" href="/item-motion.css?v=motion2">
   <link rel="stylesheet" href="/answer-board.css?v=spot2">
   <link rel="stylesheet" href="/buzzer-art.css">
@@ -15,7 +15,9 @@
   <link rel="stylesheet" href="/reactions.css">
   <link rel="stylesheet" href="/show.css?v=studio3">
   <link rel="stylesheet" href="/teams.css?v=1">
-  <link rel="stylesheet" href="/player-teams.css?v=1">
+  <link rel="stylesheet" href="/player-teams.css?v=avatar1">
+  <link rel="stylesheet" href="/avatar.css">
+  <link rel="stylesheet" href="/avatar-maker.css">
 </head>
 <body class="seat-page player-page">
   <a class="seat-skip" href="#seat">回答席へ</a>
@@ -26,7 +28,7 @@
   <main class="seat-frame" id="seat">
     <header class="seat-heading">
       <h1>回答席</h1>
-      <p class="participant-name"><span id="me-nick"></span><span class="me-score-wrap" hidden><span id="contribution" hidden>個人 </span><b id="me-score">0</b> 点</span></p>
+      <p class="participant-name"><button id="seat-avatar" type="button" class="avatar-trigger" aria-label="アバターを作る" aria-haspopup="dialog" disabled></button><span id="me-nick"></span><span class="me-score-wrap" hidden><span id="contribution" hidden>個人 </span><b id="me-score">0</b> 点</span></p>
       <div class="room-stamp">部屋番号 <b id="room-code">----</b></div>
     </header>
     <p id="connection" class="connection-note" role="status">部屋に接続しています。</p>
@@ -168,8 +170,11 @@
   <script src="/lettering.js"></script>
   <script src="/show-art.js?v=studio3"></script>
   <script src="/show.js?v=studio3"></script>
+  <script src="/avatar-art.js"></script>
+  <script src="/avatar.js"></script>
+  <script src="/avatar-maker.js"></script>
   <script src="/teams.js?v=1"></script>
-  <script src="/player-teams.js?v=1"></script>
-  <script src="/player.js?v=studio5"></script>
+  <script src="/player-teams.js?v=avatar1"></script>
+  <script src="/player.js?v=portrait"></script>
 </body>
 </html>

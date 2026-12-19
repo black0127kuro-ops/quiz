@@ -429,19 +429,29 @@
       sparks(640, 355, (t - .27) * 1.5, lemon, 286);
     }
 
-    function buzz(t, { name }) {
+    function teamRibbon(team, points, max) {
+      const note = Number.isFinite(points) ? (points > 0 ? '  +' : '  ') + points + '点' : '';
+      const w = Math.min(max, Math.max(246, measure(team.name + note, 54) + 70)) / 2;
+      shape(team.color, [-w+16,-43, w+12,-43, w-16,43, -w-12,43], navy, 9);
+      label(team.name + note, 0, 0, 54, navy, null, 0, 2*w-48);
+    }
+
+    function buzz(t, { name, team }) {
       buzzer(315, 342, 1.34, cap(1 - Math.abs(.11 - t) * 8));
       sparks(315, 356, t * 1.3, ice, 170);
       block(872 + 740 * (1 - out(t / .32)), 364, 1, -.06, () => {
-        badge('回答権', 0, -105, 44);
-        bolt(170, -105, .91, .12);
+        if (team) block(0, -109, 1, 0, () => teamRibbon(team, null, 594));
+        else {
+          badge('回答権', 0, -105, 44);
+          bolt(170, -105, .91, .12);
+        }
         const lines = nameLines(name || '回答者', 612, 64);
         if (lines.length === 1) label(lines[0], 0, 45, 150, white, navy, 13, 612);
         else lines.forEach((line, i) => label(line, 0, 10 + i * 88, 77, white, navy, 10, 612));
       });
     }
 
-    function verdict(t, correct) {
+    function verdict(t, correct, { team, points } = {}) {
       const shake = correct ? 0 : sin(t * 46) * 18 * (1 - out((t - .18) / .38));
       if (correct) {
         confetti(t);
@@ -463,9 +473,11 @@
           }
         }
       });
-      if (t > .15) block(640, 553 + 156 * (1 - out((t - .15) / .23)), 1, -.04, () => {
+      const ribbon = correct && team;
+      if (t > .15) block(640, (ribbon ? 508 : 553) + 156 * (1 - out((t - .15) / .23)), 1, -.04, () => {
         label(correct ? '正解！' : '不正解', 0, 0, 121, white, navy, 19);
       });
+      if (ribbon) block(640, 636, back((t - .23) / .29), -.025, () => teamRibbon(team, points, 930));
     }
 
     function item(t, { item }) {
@@ -536,7 +548,7 @@
       for (let k = 0; k < 3; k++) disc(566 + 74 * k, 550, 14, 14, t > .55 + k * .58 ? lemon : '#ffffff44');
     }
 
-    function winner(t, { name }) {
+    function winner(t, { name, teamRule, team, score }) {
       confetti(t, 145);
       sparks(640, 248, t * .95, lemon, 221);
       sparks(640, 273, (t - 1.42) * 1.42, ice, 281);
@@ -546,12 +558,12 @@
         const tie = names.length > 1;
         const heading = tie ? '同点優勝' : '優勝';
         let text = names.join('・');
-        if (tie && measure(text, 44) > 890) text = names.length + '人';
+        if (tie && measure(text, 44) > 890) text = names.length + (teamRule ? 'チーム' : '人');
         const lines = tie ? [text] : nameLines(text, 890, 53);
         const inline = measure(heading + '　' + text, 80) <= 860;
         const width = inline ? Math.max(352, measure(heading + '　' + text, 80) / 2 + 35) : 468;
         for (const side of [-1, 1]) {
-          shape('#dd382e', [side * (width - 46), -38, side * (width + 110), -45,
+          shape(!tie && team ? team.color : '#dd382e', [side * (width - 46), -38, side * (width + 110), -45,
             side * (width + 55), 14, side * (width + 114), 91, side * (width - 52), 89], navy, 6);
         }
         rect(-width, -84, width * 2, 164, lemon, 6, navy, 9);
@@ -564,10 +576,10 @@
           });
         }
       });
-      label('おめでとう！', 640, 633, 47 * back((t - .56) / .31), white, navy, 8);
+      label(teamRule ? score + '点　おめでとう！' : 'おめでとう！', 640, 633, 47 * back((t - .56) / .31), white, navy, 8);
     }
 
-    const scenes = { opening, question, buzz, correct: t => verdict(t, true), wrong: t => verdict(t, false), item, countdown, roll, winner };
+    const scenes = { opening, question, buzz, correct: (t, data) => verdict(t, true, data), wrong: t => verdict(t, false), item, countdown, roll, winner };
     return (scene, time, data) => {
       p.save();
       p.setTransform(p.canvas.width / 1280, 0, 0, p.canvas.height / 720, 0, 0);

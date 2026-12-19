@@ -1,0 +1,124 @@
+.host-title-row { display:flex; align-items:center; flex-wrap:wrap; gap:6px 16px; }
+#btn-teams, #team-shuffle {
+  display:inline-flex; align-items:center; gap:7px; padding:7px 13px; min-height:40px;
+  border:1px solid #b8c6fa; border-radius:9px; font:700 14px/1.4 var(--font);
+  color:var(--link); white-space:nowrap; background:white;
+}
+#btn-teams.team-active { background:var(--accent); color:white; border-color:transparent; }
+#btn-teams:enabled:hover, #team-shuffle:enabled:hover { filter:brightness(.95); }
+#btn-teams:disabled, #team-shuffle:disabled { color:var(--muted); background:var(--panel-2); border-color:var(--border); }
+#btn-teams svg, #team-shuffle svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-linejoin:round; stroke-linecap:round; stroke-width:2; }
+.host-roster .nick { min-width:0; }
+.host-roster .team-badge { display:flex; }
+.host-roster .team-badge > span:last-child { white-space:normal; }
+.host-roster .ranking .team-badge, .host-roster .nick small { display:flex; font-size:12px; line-height:1.5; color:var(--muted); font-weight:600; }
+.host-roster .ranking .team-badge { margin-bottom:2px; }
+#host-team-summary { color:var(--muted); font-size:13px; margin:2px 0 5px; }
+#race-practice {
+  display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; justify-content:space-between;
+  padding:12px 14px; margin-top:12px; border:1px solid var(--border); border-radius:10px;
+  background:var(--panel); font-size:15px;
+}
+#race-practice span { display:block; color:var(--muted); margin-top:2px; font-size:13px; }
+#race-mode-help, #team-race-info {
+  font-size:14px; color:var(--text-2); background:var(--panel-2); margin:10px 0 0; padding:10px 14px; border-radius:9px;
+}
+#team-race-info b { color:var(--link); white-space:nowrap; }
+#race-banner-host { position:relative; overflow:hidden; padding-block:10px 14px; background:#eaf0ff; }
+#race-banner-host.is-running::after {
+  content:""; position:absolute; inset:auto 0 0; height:5px; background:var(--accent);
+  transform:scaleX(var(--time-left)); transform-origin:left;
+}
+#race-banner-host.is-running.is-urgent::after { background:var(--buzzer); }
+#race-banner-host.is-urgent .count { color:var(--bad); }
+.race-totals { display:flex; flex-wrap:wrap; gap:0 12px; font-variant-numeric:tabular-nums; font-size:14px; }
+#race-correct { color:var(--good); font-weight:700; }
+#ranking-list .race-points { display:block; text-align:right; font:800 15px/1.45 var(--font); color:var(--good); }
+#ranking-list li:first-child .race-points { color:var(--link); }
+#ranking-list li:has(.race-points) .time { color:var(--muted); font-size:13px; }
+@media (prefers-reduced-motion:no-preference) {
+  #race-banner-host.is-running::after { transition:transform .1s linear; }
+}
+#who-host .team-badge { margin-right:.5em; vertical-align:baseline; }
+#team-item-note { padding:10px 12px; margin:8px 0; background:var(--panel-2); border-radius:8px; }
+.host-page .podium-row .team-mark { margin-right:7px; }
+/* The roster scrolls independently, so applying changes and returning to the game stay within reach. */
+#team-dialog {
+  --pad:clamp(14px,3vw,26px);
+  margin:auto; padding:0; width:min(940px,100% - 24px); max-width:none; max-height:92dvh; overflow:hidden;
+  border:0; border-radius:18px; color:var(--text); background:var(--panel); box-shadow:0 18px 70px #06123560;
+}
+#team-dialog[open] { display:flex; flex-direction:column; }
+.team-dialog-head, .team-dialog-footer, .team-actions, .team-size-controls {
+  display:flex; align-items:center; flex-wrap:wrap; gap:10px 14px;
+}
+.team-dialog-head, .team-dialog-footer { flex:none; padding:14px var(--pad); }
+.team-dialog-head { border-bottom:1px solid var(--border); }
+.team-dialog-head button { margin-left:auto; }
+#team-players { font-size:14px; font-weight:700; color:var(--muted); }
+.team-dialog-main { padding:18px var(--pad) var(--pad); overflow:auto; overscroll-behavior:contain; }
+.team-rules { margin:0; border:0; padding:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; min-width:0; }
+.team-rules + .team-rules { margin-top:15px; }
+.team-participation { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.team-rules legend, .team-size-controls label { padding:0; font-size:15px; color:var(--text); font-weight:800; }
+.team-rules legend { margin-bottom:8px; }
+.team-rules label {
+  display:flex; gap:10px; align-items:flex-start; border-radius:12px; border:1px solid var(--border-2);
+  cursor:pointer; padding:12px 16px; font-size:14px; line-height:1.55; color:var(--text-2);
+}
+.team-rules input { margin:4px 0 0; width:18px; height:18px; accent-color:var(--accent); flex:none; }
+.team-rules b { display:block; margin-bottom:3px; font-size:16px; }
+.team-rules label:has(:checked) { background:#f0f4ff; border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); }
+.team-rules label:has(:checked) b { color:var(--link); }
+.team-size-controls { gap:8px; margin-top:20px; }
+#team-count { width:auto; font-weight:700; padding:6px 8px; min-height:40px; }
+#team-shuffle { margin-left:auto; }
+#team-instructions, #team-feedback { font-size:14px; color:var(--muted); }
+#team-instructions { margin:10px 0 14px; }
+#team-roster { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(256px,100%),1fr)); gap:14px; align-items:start; }
+#team-roster section { border-radius:12px; border:1px solid var(--border); border-top:4px solid var(--group-color); background:white; }
+#team-roster section > div {
+  display:flex; gap:9px; align-items:center; min-height:56px; padding:10px 12px;
+  border-radius:8px; background:color-mix(in srgb,var(--group-color) 10%, white);
+}
+#team-roster .team-mark { font-size:20px; }
+#team-roster input { font-size:16px; font-weight:750; min-width:0; flex:auto; padding:6px 8px; }
+#team-roster strong { flex:none; margin-left:auto; font-size:14px; }
+#team-roster strong:empty { display:none; }
+#team-roster ul { margin:0; padding:3px 12px; list-style:none; }
+#team-roster li { display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:15px; font-weight:600; padding:5px 0; min-height:42px; }
+#team-roster li + li { border-top:1px solid var(--border); }
+#team-roster small { color:var(--link); margin-left:7px; white-space:nowrap; }
+#team-roster .team-offline, #team-roster .team-offline small { color:var(--muted); }
+#team-roster select { width:76px; padding:5px; min-height:38px; flex:none; color:var(--link); font-weight:700; border:1px solid var(--border); }
+#team-roster select:disabled { color:var(--muted); background:var(--panel-2); }
+.team-dialog-footer { border-top:1px solid var(--border); }
+.team-actions { margin-left:auto; }
+#team-feedback { margin:0; flex:1 1 190px; color:var(--good); }
+#team-feedback:empty { display:none; }
+#team-feedback.is-error { color:var(--bad); }
+@media(max-width:700px) {
+  .host-title-row { column-gap:8px; }
+  #btn-teams, #team-shuffle { font-size:13px; padding:6px 8px; gap:4px; }
+  .team-rules { grid-template-columns:minmax(0,1fr); gap:8px; }
+  .team-rules label { font-size:13px; padding:8px 10px; gap:8px; }
+  .team-rules b { display:inline; margin-right:7px; white-space:nowrap; font-size:14px; }
+  .team-rules input { margin-top:2px; }
+  #team-race-info, #race-mode-help { font-size:13px; padding:8px 10px; }
+  #race-banner-host { padding-inline:12px; }
+  .team-size-controls { margin-top:15px; }
+  #team-instructions, #team-feedback { font-size:13px; }
+  .team-dialog-head, .team-dialog-footer { gap:6px; padding-block:10px; }
+  .team-dialog-main { padding-block:12px; }
+  .team-actions { gap:7px; }
+  #team-dialog button { padding-inline:9px; font-size:14px; }
+}
+@media(max-width:400px) {
+  #team-shuffle { margin-left:0; }
+  #team-dialog button { padding-inline:7px; font-size:13px; }
+  #team-players { font-size:12px; }
+  #team-title { font-size:17px; }
+}
+@media(max-height:460px) {
+  .team-dialog-head, .team-dialog-footer { padding-block:5px; }
+}

@@ -1,0 +1,27 @@
+.team-mark {
+  display: inline-flex;
+  vertical-align: -.14em;
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+}
+.team-mark > svg, .host-page .team-mark > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: var(--team-color);
+  stroke: #102045;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+.audience-page .team-mark > svg { stroke: #fff; stroke-width: 1.1; }
+.team-badge {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  gap: .32em;
+  max-width: 100%;
+  min-width: 0;
+  font-weight: 800;
+}
+.team-badge > span:last-child { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

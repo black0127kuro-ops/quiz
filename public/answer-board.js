@@ -1,4 +1,5 @@
 (() => {
+  const formats = window.QuizAnswerFormats;
   const titles = { choice: '選択肢', boolean: '○か×か', text: '答えを入力', point: '画像の位置' };
   const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
   const el = (tag, cls, text) => {
@@ -82,11 +83,14 @@
     let confirmingComposition = false;
     let usingKeys = false;
     let buttons = [];
+    let area = formats.answerArea(null);
+    const inside = point => formats.inAnswerArea({ answerArea: area }, point);
+    const centerOfArea = () => ({ x: (area.left + area.right) / 2, y: (area.top + area.bottom) / 2 });
     function setZoom(enlarged) {
       viewport.classList.toggle('enlarged', enlarged);
       zoom.setAttribute('aria-pressed', String(enlarged));
       zoom.textContent = enlarged ? '縮小' : '拡大';
-      const center = aim || points.at(-1) || { x:.5, y:.5 };
+      const center = aim || points.at(-1) || centerOfArea();
       viewport.scrollLeft = enlarged ? image.clientWidth * center.x - viewport.clientWidth / 2 : 0;
       viewport.scrollTop = enlarged ? image.clientHeight * center.y - viewport.clientHeight / 2 : 0;
     }
@@ -130,7 +134,14 @@
         active?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       }
     }
+    function outsideArea() {
+      if (!turn || busy || !imageReady) return;
+      status.textContent = area.left >= .5 ? '右の絵の中から選んでください。' : '回答範囲の中から選んでください。';
+      controls();
+    }
+    image.addEventListener('click', outsideArea);
     function choosePoint(point) {
+      if (!inside(point)) return outsideArea();
       status.textContent = '';
       if (required === 1) points = [point];
       else if (points.some(p => Math.hypot((p.x - point.x) * image.clientWidth, (p.y - point.y) * image.clientHeight) < 3)) {
@@ -141,7 +152,7 @@
       storeSelection();
     }
     function commitCursor() {
-      choosePoint(aim || (required === 1 && points[0]) || { x:.5, y:.5 });
+      choosePoint(aim || (required === 1 && points[0]) || centerOfArea());
     }
     undo.addEventListener('click', () => {
       points.pop();
@@ -185,8 +196,11 @@
       if (!direction || !turn || busy || !imageReady) return;
       event.preventDefault();
       const step = event.shiftKey ? .1 : .01;
-      const start = aim || points.at(-1) || { x:.5, y:.5 };
-      aim = { x: Math.max(0, Math.min(1, start.x + direction[0] * step)), y: Math.max(0, Math.min(1, start.y + direction[1] * step)) };
+      const start = aim || points.at(-1) || centerOfArea();
+      aim = {
+        x: Math.max(area.left, Math.min(area.right, start.x + direction[0] * step)),
+        y: Math.max(area.top, Math.min(area.bottom, start.y + direction[1] * step))
+      };
       if (required === 1) choosePoint(aim);
       else storeSelection();
     });
@@ -212,7 +226,8 @@
     });
     function update(format, questionNumber, key, revealed, draft) {
       const nextType = titles[format?.type] ? format.type : '';
-      const nextKey = nextType ? JSON.stringify([questionNumber, nextType, format.options, format.image, format.alt, format.requiredCount]) : '';
+      const nextKey = nextType ? JSON.stringify([questionNumber, nextType, format.options, format.image, format.alt,
+        format.requiredCount, format.answerArea]) : '';
       const changed = formatKey !== nextKey;
       if (changed) {
         formatKey = nextKey;
@@ -220,7 +235,16 @@
         heading.textContent = titles[type] || '';
         required = type === 'point' ? format.requiredCount || 1 : 1;
         if (type === 'point') {
-          heading.textContent = '画像で' + required + 'か所選択';
+          area = formats.answerArea(format);
+          const rightPanel = area.left >= .5;
+          heading.textContent = (rightPanel ? '右の絵で' : '画像で') + required + 'か所選択';
+          pick.setAttribute('aria-label', rightPanel ? '右の絵で回答位置を指定' : '画像の回答位置を指定');
+          // Clip actual hit testing as well as the crosshair. The image itself
+          // remains scrollable, including when the reference side is enlarged.
+          const inset = [area.top, 1 - area.right, 1 - area.bottom, area.left].map(v => v * 100 + '%').join(' ');
+          pick.style.clipPath = 'inset(' + inset + ')';
+          pick.style.setProperty('--pick-inset', inset);
+          solutions.style.clipPath = 'inset(' + inset + ')';
           hint.textContent = required > 1 ? '矢印で移動、Enterで印を追加。Shift＋矢印で大きく移動できます。' :
             '矢印キーで1%、Shift＋矢印で10%ずつ移動できます。';
         }
@@ -263,8 +287,7 @@
       if (changed || turn !== key) {
         turn = key;
         points = key && type === 'point' && Array.isArray(draft?.points) ?
-          draft.points.slice(0, required).filter(p => Number.isFinite(p?.x) && Number.isFinite(p?.y) &&
-            p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1) : [];
+          draft.points.filter(inside).slice(0, required) : [];
         aim = null;
         usingKeys = false;
         busy = false;

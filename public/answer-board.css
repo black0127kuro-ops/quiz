@@ -26,8 +26,12 @@
 .enlarged .answer-map { width:min(200%,calc(110dvh * var(--image-ratio,1))); }
 .answer-map img { display:block; width:100%; height:auto; }
 .answer-map-pick { position:absolute; inset:0; width:100%; height:100%; border:0; border-radius:0; margin:0; padding:0; background:transparent; cursor:crosshair; touch-action:manipulation; }
-.seat-page .answer-map-pick:focus-visible { outline-offset:-4px; }
+.answer-map-pick:focus-visible::after {
+  content:""; position:absolute; inset:var(--pick-inset,0); border:3px solid var(--accent);
+  box-shadow:inset 0 0 0 2px white; pointer-events:none;
+}
 .answer-map-marks,.answer-map-solutions { pointer-events:none; }
+.answer-map-solutions { position:absolute; inset:0; }
 .answer-map-marker,.answer-map-solution,.answer-map-cursor { pointer-events:none; position:absolute; transform:translate(-50%,-50%); border-radius:50%; }
 .answer-map-marker { display:grid; place-items:center; width:22px; height:22px; color:white; font:700 13px/1 var(--font); background:var(--accent); border:2px solid white; box-shadow:0 0 0 1px #252720; }
 .answer-map-cursor { width:16px; height:16px; border:2px dashed white; box-shadow:0 0 0 2px #252720; }

@@ -242,6 +242,7 @@
     const rows = [];
     let handIndex = 0;
     for (const item of items) {
+      if (QuizTeamSeat.current && item.individualOnly) continue;
       if (item.id === handItemId) handIndex = rows.length;
       const count = itemInventory.held[item.id] || 0;
       if (!count) continue;
@@ -253,9 +254,10 @@
       btn.className = 'item-btn';
       btn.disabled = !windowOpen || !lastState?.itemsEnabled || !itemInventory.enabled || !enabled ||
         itemRequestPending || used >= limit || Boolean(itemInventory.queued && !item.instant);
+      const desc = QuizTeamSeat.current ? item.desc.replace('ほかの人', '相手チーム') : item.desc;
       btn.innerHTML = `<span class="item-btn-head">
         <span class="name">${escapeHtml(item.name)}</span><span class="uses">手持ち ${count}</span></span>
-        <span class="item-desc">${escapeHtml(item.desc)}</span>
+        <span class="item-desc">${escapeHtml(desc)}</span>
         <span class="item-desc">この試合の使用回数　${used}／${limit}${enabled ? '' : ' · この種類はオフです'}</span>`;
       btn.querySelector('.item-btn-head').prepend(QuizItemArt.icon(item.id));
       btn.addEventListener('click', () => {
@@ -365,6 +367,8 @@
   }
   let buzzRetryTimer;
   let keyboardBuzz = false;
+  let keyboardMode = false;
+  document.addEventListener('pointerdown', () => { keyboardMode = false; }, { passive: true });
   const pressBuzz = bindBuzzerPress(buzzBtn);
   function submitBuzz(event) {
     if (!joined || !socket.connected || buzzBtn.disabled || sentBuzz) return;
@@ -390,6 +394,7 @@
     if (event.detail === 0) submitBuzz(event);
   });
   document.addEventListener('keydown', (event) => {
+    keyboardMode = true;
     if (event.defaultPrevented || event.code !== 'Space' || event.repeat ||
         event.ctrlKey || event.metaKey || event.altKey || resultsDialog.open || leaveDialog.open) return;
     if (event.target !== buzzBtn && event.target.closest?.('button, a, input, textarea, select, summary, [contenteditable]')) return;
@@ -412,19 +417,25 @@
     lobby.hidden = lobbyNotice.hidden = lobbyProgress.hidden = !waiting;
     if (!waiting) return;
     const connected = state.players.filter(player => player.connected);
-    boardWait.textContent = connected.length + '人が参加中';
+    const squad = QuizTeamSeat.current;
+    const players = squad ? squad.members : state.players;
+    boardWait.textContent = !squad ? connected.length + '人が参加中' :
+      squad.racing ? '一斉回答' : squad.random ? '代表を抽選' : squad.relay ? '順番に早押し' : '全員で早押し';
     lobbyProgress.textContent = state.qNumber ? '第' + state.qNumber + '問まで終了' :
       state.questionsCount ? '出題リスト　' + state.questionsCount + '問' : 'クイズの準備中';
-    const alreadyWaiting = previous && !previous.questionActive && !previous.results;
+    const alreadyWaiting = previous && !previous.questionActive && !previous.results && previous.teamRule === state.teamRule;
     const prior = new Map(alreadyWaiting ? previous.players.map(player => [player.id, player.connected]) : []);
     const arrival = alreadyWaiting && connected.find(player => !prior.get(player.id) && player.id !== myPlayerId);
-    if (arrival) {
+    if (squad) {
+      const teams = new Set(connected.map(p => p.teamId)).size;
+      lobbyNotice.textContent = teams + 'チーム・' + connected.length + '人が参加中';
+    } else if (arrival) {
       lobbyNotice.textContent = arrival.nickname + (prior.has(arrival.id) ? 'さんが戻りました。' : 'さんが参加しました。');
     } else if (!alreadyWaiting || prior.size !== state.players.length || state.players.some(p => p.connected !== prior.get(p.id))) {
       lobbyNotice.textContent = state.qNumber ? '次の出題をお待ちください。' : '答えがわかったら早押し！';
     }
     const oldRows = new Map(Array.from(lobbyList.children, node => [node.dataset.id, node]));
-    for (const player of state.players) {
+    for (const [index, player] of players.entries()) {
       let row = oldRows.get(player.id);
       if (!row) {
         row = document.createElement('li');
@@ -437,20 +448,25 @@
         label.textContent = player.nickname;
         const tag = document.createElement('small');
         row.append(avatar, label, tag);
-        lobbyList.append(row);
       }
+      if (lobbyList.children[index] !== row) lobbyList.insertBefore(row, lobbyList.children[index] || null);
       oldRows.delete(player.id);
       row.classList.toggle('offline', !player.connected);
       row.classList.toggle('self', player.id === myPlayerId);
       const tag = row.lastElementChild;
-      tag.textContent = player.connected ? (player.id === myPlayerId ? 'あなた' : '') : '再接続待ち';
+      const representative = squad?.relay && player.id === squad.rep?.id;
+      const tags = [player.id === myPlayerId && 'あなた', representative && '代表'].filter(Boolean);
+      tag.textContent = player.connected ? tags.join('・') : '再接続待ち';
+      row.classList.toggle('representative', Boolean(representative));
       tag.hidden = !tag.textContent;
     }
     for (const row of oldRows.values()) row.remove();
   }
   socket.on('state', (state) => {
     const previous = lastState;
-    if (lastState?.answeringId === myPlayerId && state.answeringId !== myPlayerId) saveDraft(null);
+    if ((lastState?.answeringId === myPlayerId && state.answeringId !== myPlayerId) ||
+        (previous?.race && (state.questionSettled || state.qNumber !== previous.qNumber ||
+         !state.race || state.race.submittedIds.includes(myPlayerId)))) saveDraft(null);
     lastState = state;
     const motionEnabled = state.itemsEnabled && state.hostConnected !== false && !state.results;
     motion.setEnabled(motionEnabled);
@@ -459,7 +475,8 @@
     itemInventory.enabled = state.itemsEnabled === true;
     sentBuzz = false;
     connection.hidden = joined && state.hostConnected !== false;
-    if (joined && !state.hostConnected) connection.textContent = '司会の再接続を待っています。';
+    if (joined && !state.hostConnected) connection.textContent = ongoingRace(state)
+      ? '司会が再接続中です。一斉回答は続いています。' : '司会の再接続を待っています。';
 
     if (state.questionSettled && state.questionActive) {
       clearTimeout(flashTimer);
@@ -485,10 +502,11 @@
     caretEl.style.display = state.revealing || pausedText ? 'inline-block' : 'none';
     stage.classList.toggle('paused', pausedText);
 
+    QuizTeamSeat.update(state, previous, myPlayerId);
     renderRanking(state);
     if (state.showScoreToPlayers) renderScoreboard(state);
     else scoreList.replaceChildren();
-    if (state.hostConnected) {
+    if (state.hostConnected || ongoingRace(state)) {
       updateAnswerBanner(state);
       updateAutoBanner(state);
     } else {
@@ -499,22 +517,23 @@
 
     stage.classList.toggle('live-question', !!state.questionActive);
     qIndexEl.textContent = state.questionActive ? `第${state.qNumber}問` : '問題';
-    const earlyBuzz = state.buzzes.length && !state.revealIndex && !state.revealing;
+    const earlyBuzz = !state.race && state.buzzes.length && !state.revealIndex && !state.revealing;
     boardWait.hidden = Boolean(typedEl.textContent) || (state.questionActive && !earlyBuzz);
     renderLobby(state, previous);
     if (state.results && !state.questionActive) boardWait.textContent = '結果発表';
     else if (earlyBuzz) boardWait.textContent = '問題文が出る前に早押しがありました。';
     document.body.dataset.phase = state.results ? 'results' : !state.questionActive ? 'lobby' :
-      state.questionSettled ? 'settled' : state.answeringId === myPlayerId ? 'mine' :
+      state.questionSettled ? 'settled' : state.answeringId === myPlayerId || (state.race && boardTurn) ? 'mine' :
       state.answeringId ? 'answering' : 'reading';
     document.body.classList.toggle('first-lobby', !state.questionActive && !state.results && !state.qNumber);
     if (state.results) phaseLabel.textContent = '結果発表';
     else if (state.questionSettled) phaseLabel.textContent = '受付終了';
+    else if (state.race) phaseLabel.textContent = '一斉回答';
     else if (state.answeringId) phaseLabel.textContent = '回答中';
-    else if (state.buzzOpen) phaseLabel.textContent = '早押し受付中';
-    else if (state.questionActive) phaseLabel.textContent = state.buzzes.length >= 5 ? '受付終了' : '出題中';
+    else if (state.buzzOpen) phaseLabel.textContent = buzzPhase();
+    else if (state.questionActive) phaseLabel.textContent = (state.usedTeamIds?.length || state.buzzes.length) >= 5 ? '受付終了' : '出題中';
     else phaseLabel.textContent = '待機中';
-    renderJudgement(state.lastJudgement);
+    renderJudgement(state.race ? null : state.lastJudgement);
     if (state.explanation) showExplanation(state.explanation);
     else hideExplanationBanner();
     if (Array.isArray(state.results)) showResults(state.results);
@@ -570,6 +589,7 @@
     renderItemsGrid();
     const errors = {
       blocked_exclusive: '同時に使用できる枠が埋まっています。今回のアイテムは手持ちに残ります。',
+      team_bonus_queued: '仲間が得点ボーナスを予約しています。ほかの種類を選べます。',
       queued_item_exists: '次の問題にはすでにアイテムを予約しています。',
       use_limit: 'この試合での使用上限に達しました。',
       items_off: 'この部屋ではアイテムを使えません。',
@@ -603,13 +623,19 @@
     availableText += char;
     showAvailableText();
   });
+  function buzzPhase() {
+    const squad = QuizTeamSeat.current;
+    if (squad?.racing) return '一斉回答';
+    if (squad?.used) return 'チーム受付済み';
+    return squad && !squad.canBuzz ? '出題中' : '早押し受付中';
+  }
   socket.on('revealEnd', () => {
     caretEl.style.display = 'none'; stage.classList.remove('paused');
-    phaseLabel.textContent = '早押し受付中';
+    phaseLabel.textContent = buzzPhase();
   });
   socket.on('revealPause', () => {
     stage.classList.add('paused');
-    phaseLabel.textContent = '早押し受付中';
+    phaseLabel.textContent = buzzPhase();
   });
   socket.on('questionStart', ({ qNumber, itemEffects }) => {
     handMotion.clear();
@@ -679,7 +705,8 @@
     const who = socketId === myPlayerId ? 'あなた' : result.nickname || player?.nickname || '回答者';
     const correct = type === 'correct';
     const decision = correct ? '正解' : auto ? '時間切れ' : '不正解';
-    let label = who + '　' + decision;
+    const team = lastState?.teams?.find(t => t.id === result.teamId);
+    let label = (team ? team.name + '・' : '') + who + '　' + decision;
     if (correct && lastState?.showScoreToPlayers && Number.isFinite(points)) {
       label += `　${points >= 0 ? '+' : ''}${points} 点`;
     }
@@ -688,6 +715,7 @@
     judgement.hidden = false;
   }
   socket.on('judgement', result => {
+    if (lastState?.race) return;
     hideAnswerBanner();
     hideAutoBanner();
     renderJudgement(result);
@@ -722,8 +750,15 @@
     clearMotion();
     viewResults.hidden = false;
     const sorted = rankPlayers(players);
-    const me = sorted.find(p => p.id === myPlayerId);
-    document.getElementById('my-result').textContent = me ? `あなたは${me.rank}位 · ${me.score}点` : '';
+    const squad = QuizTeamSeat.current;
+    const me = sorted.find(p => p.id === (squad?.team.id || myPlayerId));
+    const myResult = document.getElementById('my-result');
+    if (squad && me) {
+      const tied = sorted.filter(t => t.score === me.score).length > 1;
+      const rank = me.rank === 1 ? '優勝' : me.rank + '位';
+      myResult.textContent = me.nickname + '　' + (tied ? '同点' : '') + rank + '　' + me.score + '点';
+    } else myResult.textContent = me ? `あなたは${me.rank}位 · ${me.score}点` : '';
+    myResult.classList.toggle('squad-win', Boolean(squad && me?.rank === 1));
     renderScores(document.getElementById('podium'), sorted);
     if (!resultsShown) {
       resultsDialog.showModal();
@@ -788,20 +823,32 @@
   }
 
   function renderRanking(state) {
+    const racing = QuizTeamSeat.current?.racing;
     rankingList.innerHTML = '';
     state.buzzes.forEach((b, i) => {
       const li = document.createElement('li');
-      li.classList.toggle('self', b.socketId === myPlayerId);
+      const team = state.teams?.find(t => t.id === b.teamId);
+      li.classList.toggle('self', team ? team.id === QuizTeamSeat.current?.team.id : b.socketId === myPlayerId);
       if (state.answeringId === b.socketId) li.classList.add('answering');
       if (state.missed && state.missed.includes(b.socketId)) li.classList.add('missed');
       li.innerHTML = `
         <span class="pos">${i + 1}</span>
         <span class="nick">${escapeHtml(b.nickname)}${b.socketId === myPlayerId ? '（あなた）' : ''}</span>
-        <span class="time">${b.time.toFixed(2)} 秒</span>`;
+        <span class="time">${b.time.toFixed(state.race ? 3 : 2)} 秒</span>`;
+      if (team) li.querySelector('.nick').prepend(QuizTeams.badge(team), ' ');
+      if (racing) {
+        li.dataset.place = i + 1;
+        if (state.showScoreToPlayers && Number.isFinite(b.points)) {
+          const points = document.createElement('strong');
+          points.textContent = (b.points > 0 ? '＋' : '') + b.points + '点';
+          li.querySelector('.time').append(points);
+        }
+      }
       rankingList.appendChild(li);
     });
     if (!state.buzzes.length) {
-      rankingList.innerHTML = '<li class="empty-row">まだ押した人はいません。</li>';
+      rankingList.innerHTML = racing ? '<li class="empty-row">まだ正解はありません。</li>' :
+        '<li class="empty-row">まだ押した人はいません。</li>';
     }
   }
   function rankPlayers(players) {
@@ -813,34 +860,55 @@
     });
   }
   function renderScores(list, players) {
+    const squad = QuizTeamSeat.current;
     const rows = players.map(p => {
       const li = document.createElement('li');
-      li.classList.toggle('self', p.id === myPlayerId);
+      const mine = p.id === (squad?.team.id || myPlayerId);
+      li.classList.toggle('self', mine);
       if (p.rank <= 3) li.dataset.rank = p.rank;
-      li.innerHTML = `<span class="pos">${p.rank}位</span><span class="nick">${escapeHtml(p.nickname)}${p.id === myPlayerId ? '（あなた）' : ''}</span><span class="score">${p.score} 点</span>`;
+      li.innerHTML = `<span class="pos">${p.rank}位</span><span class="nick"></span><span class="score">${p.score} 点</span>`;
+      const nick = li.querySelector('.nick');
+      if (squad) {
+        nick.append(QuizTeams.badge({ id: p.id, name: p.nickname }));
+        if (mine) nick.append('（自分の組）');
+      } else nick.textContent = p.nickname + (mine ? '（あなた）' : '');
       return li;
     });
     list.replaceChildren(...rows);
     if (!rows.length) list.innerHTML = '<li class="empty-row">参加者を待っています。</li>';
   }
   function renderScoreboard(state) {
-    renderScores(scoreList, rankPlayers(state.players));
+    const players = QuizTeamSeat.current
+      ? QuizTeams.standings(state).map(t => ({ id: t.id, nickname: t.name, score: t.score }))
+      : state.players;
+    renderScores(scoreList, rankPlayers(players));
+  }
+  function ongoingRace(state) {
+    return Boolean(state?.race && !state.questionSettled && !state.results);
+  }
+  function personalDeadline(state) {
+    if (state.race) return state.questionStartedAt && state.race.eligibleIds.includes(myPlayerId)
+      ? state.race.deadlines[myPlayerId] : null;
+    return state.answeringId === myPlayerId ? state.answerDeadline : null;
   }
   function currentAnswerTurn(state) {
-    if (!joined || !socket.connected || !state?.hostConnected || state.results || state.questionSettled ||
-        !state.answerFormat || state.answerFormat.type === 'oral' || state.answeringId !== myPlayerId || !state.answerDeadline) return null;
-    return state.qNumber + ':' + state.answerDeadline;
+    if (!joined || !socket.connected || (!state?.hostConnected && !ongoingRace(state)) || state.results || state.questionSettled ||
+        !state.answerFormat || state.answerFormat.type === 'oral') return null;
+    const deadline = personalDeadline(state);
+    if (!deadline || (state.race && deadline <= roomTime())) return null;
+    return state.qNumber + ':' + deadline;
   }
   function submitAnswer(value) {
     const turn = currentAnswerTurn(lastState);
     if (!turn || submittedTurn === turn) return;
-    if (lastState.answerDeadline <= roomTime()) {
+    const answerDeadline = personalDeadline(lastState);
+    if (answerDeadline <= roomTime()) {
       answerBoard.setStatus('回答時間が終了しました。', true);
       return;
     }
     submittedTurn = turn;
     answerBoard.setStatus('回答を送信しています。', true);
-    const { qNumber, answerDeadline } = lastState;
+    const { qNumber } = lastState;
     socket.timeout(3500).emit('submitAnswer', { qNumber, answerDeadline, value }, (error, res) => {
       if (turn !== currentAnswerTurn(lastState)) return;
       if (error) {
@@ -861,32 +929,58 @@
     const answered = state?.missed?.includes(myPlayerId);
     const format = state?.questionActive && !state.results ? state.answerFormat : null;
     const turn = currentAnswerTurn(state);
-    const focusBoard = turn && turn !== boardTurn && (keyboardBuzz || document.activeElement === buzzBtn || document.activeElement === buzzStatus);
+    const focusBoard = turn && turn !== boardTurn && (keyboardBuzz || document.activeElement === buzzBtn ||
+      document.activeElement === buzzStatus || (state?.race && keyboardMode && document.activeElement === document.body));
     const draft = turn && turn !== boardTurn ? restoreDraft(turn) : null;
     boardTurn = turn;
     answerBoard.update(format, state?.qNumber, turn, state?.questionSettled ? state.explanation : null, draft);
     buzzRow.classList.toggle('digital-question', Boolean(format && format.type !== 'oral'));
     buzzRow.classList.toggle('digital-turn', Boolean(turn));
-    const active = joined && socket.connected && state?.hostConnected && state.buzzOpen &&
-      !state.results && !state.questionSettled && !titleActive && index < 0 && !answered && buzzes.length < 5;
+    const squad = QuizTeamSeat.current;
+    const full = (state?.usedTeamIds?.length || buzzes.length) >= 5;
+    const active = joined && socket.connected && state?.hostConnected && state.buzzOpen && (!squad || squad.canBuzz) &&
+      !state.results && !state.questionSettled && !titleActive && index < 0 && !answered && !full;
     buzzBtn.disabled = !active || sentBuzz;
     let status = '出題待ち';
     let hint = '';
     if (!joined || !state) { status = '接続中'; hint = '部屋に接続しています。'; }
-    else if (!state.hostConnected) { status = '司会の接続待ち'; hint = '接続が戻るまでお待ちください。'; }
+    else if (!state.hostConnected && !ongoingRace(state)) { status = '司会の接続待ち'; hint = '接続が戻るまでお待ちください。'; }
     else if (state.results) { status = '結果発表'; hint = '今回のクイズは終了しました。'; }
+    else if (squad?.racing) [status, hint] = QuizTeamSeat.raceStatus(state, turn);
     else if (state.answeringId === myPlayerId) {
       status = 'あなたの番です';
       hint = turn ? ({ choice: '選択肢を押すと回答を送信します。', boolean: '○か×を押すと回答を送信します。',
         text: '答えを入力して送信してください。', point: '画像で位置を選んで送信してください。' }[format.type]) : '声に出して答えてください。';
     }
-    else if (answered || state.questionSettled) { status = '受付終了'; hint = '次の出題をお待ちください。'; }
+    else if (answered || state.questionSettled) {
+      status = '受付終了';
+      hint = squad?.relay && state.questionSettled && !state.results && squad.repName
+        ? '次の代表は' + squad.repName + 'です。' : '次の出題をお待ちください。';
+    }
     else if (index >= 0) { status = `${index + 1}番目に受付`; hint = '順番が来るまでお待ちください。'; }
+    else if (squad?.live && squad.used) {
+      const b = squad.buzz;
+      if (!b || state.missed?.includes(b.socketId)) {
+        status = 'この問題は回答済み';
+        hint = '次の出題をお待ちください。';
+      } else {
+        status = state.answeringId === b.socketId ? '仲間が回答中' : 'チームの順番待ち';
+        hint = squad.relay ? '代表の' + b.nickname + 'さんを応援しよう。' : b.nickname + 'さんがチームで最初に押しました。';
+      }
+    }
+    else if (squad?.relay && !squad.eligible) {
+      status = '仲間を応援しよう';
+      hint = squad.random ? '全員に回るまで同じ人は選ばれません。' : '早押しできる人は問題ごとに交代します。';
+    }
     else if (sentBuzz) { status = '送信中'; hint = '早押しの受付を確認しています。'; }
     else if (active) {
-      status = '早押し受付中';
+      status = squad?.relay ? 'あなたが代表です！' : '早押し受付中';
       hint = state.answeringId ? '今押すと、次の回答順に並べます。' : '答えがわかったら押してください。';
-    } else if (buzzes.length >= 5) { status = '受付終了'; hint = '先着5人がそろいました。'; }
+    } else if (full) { status = '受付終了'; hint = squad ? '先着5チームがそろいました。' : '先着5人がそろいました。'; }
+    else if (squad) {
+      status = squad.relay ? 'あなたが代表です' : '出題待ち';
+      hint = squad.relay ? '問題文が流れたら早押しできます。' : 'チームで最初に押した人が答えます。';
+    }
     if (buzzStatus.textContent !== status) buzzStatus.textContent = status;
     buzzInstruction.hidden = !hint;
     buzzInstruction.textContent = hint;
@@ -898,10 +992,11 @@
       keyboardBuzz = false;
     }
   }
-  function showAnswerBanner(socketId, deadline) {
+  function showAnswerBanner(socketId, deadline, raceLabel) {
     answerBanner.hidden = false;
     answerBanner.classList.toggle('you', socketId === myPlayerId);
-    if (lastState) {
+    if (raceLabel) whoEl.textContent = raceLabel;
+    else if (lastState) {
       const p = lastState.players.find(p => p.id === socketId);
       const b = lastState.buzzes.find(b => b.socketId === socketId);
       const name = (p && p.nickname) || (b && b.nickname) || '?';
@@ -911,10 +1006,19 @@
     const update = () => {
       const remain = Math.max(0, (deadline - roomTime()) / 1000);
       countEl.textContent = remain.toFixed(1);
-      if (remain <= 0) clearInterval(answerInterval);
+      if (remain <= 0) {
+        clearInterval(answerInterval);
+        if (raceLabel && boardTurn) {
+          updateBuzzButton(lastState);
+          document.body.dataset.phase = 'reading';
+          document.getElementById('squad-support').hidden = false;
+          const closing = lastState?.race?.deadline;
+          if (closing > roomTime()) showAnswerBanner(null, closing, '締切まで');
+        }
+      }
     };
-    update();
     answerInterval = setInterval(update, 100);
+    update();
   }
   function hideAnswerBanner() {
     answerBanner.hidden = true;
@@ -922,7 +1026,12 @@
     answerInterval = null;
   }
   function updateAnswerBanner(state) {
-    if (state.answeringId && state.answerDeadline) showAnswerBanner(state.answeringId, state.answerDeadline);
+    if (state.race && !state.questionSettled && !state.results && state.questionStartedAt && state.race.deadline) {
+      const deadline = currentAnswerTurn(state) && personalDeadline(state);
+      if (deadline) showAnswerBanner(myPlayerId, deadline, '一斉回答');
+      else showAnswerBanner(null, state.race.deadline, '締切まで');
+    }
+    else if (state.answeringId && state.answerDeadline) showAnswerBanner(state.answeringId, state.answerDeadline);
     else hideAnswerBanner();
   }
 

@@ -104,6 +104,19 @@ test('text aliases, boolean false and oral judgement keep their distinct submiss
   assert.equal(g.host.state.players.find(p => p.id === g.a.seat.playerId).score, 7);
 });
 
+test('a click on the reference image cannot consume a turn even inside a target radius', async t => {
+  const answerArea = { left:.51, top:.16, right:1, bottom:.92 };
+  const g = await roomWith(t, [question({ ...point, x:.52, answerArea })]);
+  await g.start(0);
+  assert.deepEqual(g.screen.state.answerFormat.answerArea, answerArea);
+  const turn = await g.take(g.a);
+  for (const value of [{x:.48,y:.5},{x:.73,y:0},{x:.91,y:.94}]) {
+    assert.equal((await request(g.a,'submitAnswer',{...turn,value})).error, 'invalid_answer');
+    assert.equal(g.screen.state.answeringId, g.a.seat.playerId);
+  }
+  assert.deepEqual(await request(g.a,'submitAnswer',{...turn,value:{x:.52,y:.5}}), {ok:true,correct:true});
+});
+
 test('a point round serves only its active image and reveals coordinates only after the question ends', async t => {
   const g = await roomWith(t, [question(point), question(point, { id: 'two' })]);
   const notices = [];

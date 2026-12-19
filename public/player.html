@@ -9,11 +9,13 @@
   <link rel="stylesheet" href="/theme.css?v=hayaoshia">
   <link rel="stylesheet" href="/player.css">
   <link rel="stylesheet" href="/item-motion.css">
-  <link rel="stylesheet" href="/answer-board.css">
+  <link rel="stylesheet" href="/answer-board.css?v=spot2">
   <link rel="stylesheet" href="/buzzer-art.css">
   <link rel="stylesheet" href="/item-log.css">
   <link rel="stylesheet" href="/reactions.css">
   <link rel="stylesheet" href="/show.css">
+  <link rel="stylesheet" href="/teams.css?v=1">
+  <link rel="stylesheet" href="/player-teams.css?v=1">
 </head>
 <body class="seat-page player-page">
   <a class="seat-skip" href="#seat">回答席へ</a>
@@ -24,10 +26,20 @@
   <main class="seat-frame" id="seat">
     <header class="seat-heading">
       <h1>回答席</h1>
-      <p class="participant-name"><span id="me-nick"></span><span class="me-score-wrap" hidden><b id="me-score">0</b> 点</span></p>
+      <p class="participant-name"><span id="me-nick"></span><span class="me-score-wrap" hidden><span id="contribution" hidden>個人 </span><b id="me-score">0</b> 点</span></p>
       <div class="room-stamp">部屋番号 <b id="room-code">----</b></div>
     </header>
     <p id="connection" class="connection-note" role="status">部屋に接続しています。</p>
+    <section id="my-team" aria-label="自分のチーム" hidden>
+      <div class="squad-info">
+        <span id="squad-emblem" aria-hidden="true"></span>
+        <div><strong id="squad-name"></strong><span id="squad-duty" role="status"></span></div>
+      </div>
+      <div class="squad-standing">
+        <div><span id="squad-rank"></span><strong id="squad-points"></strong></div>
+        <span id="squad-gap"></span>
+      </div>
+    </section>
     <div class="seat-grid" id="buzz-row">
       <section class="question-column" aria-label="出題">
         <div id="stage" class="question-board">
@@ -79,29 +91,55 @@
           <div class="seat-title-cue" id="title-overlay" aria-hidden="true"></div>
         </div>
         <section id="lobby-members" class="lobby-members" aria-label="参加者一覧" hidden>
+          <h2 id="squad-members" hidden></h2>
           <ul id="lobby-list"></ul>
         </section>
         <div id="answer-banner" class="seat-timer" hidden><span id="who"></span><span><b id="count">10.0</b> 秒</span></div>
         <div id="auto-banner" class="seat-timer" hidden><span>次の問題まで</span><span><b id="auto-count">30.0</b> 秒</span></div>
         <p id="judge-note" class="judge-note" role="status" hidden></p>
+        <p id="race-outcome" class="judge-note" role="status" hidden></p>
         <section id="explanation-banner" class="seat-explanation"><h2>正解と解説</h2><p id="exp-answer"></p><p id="exp-text"></p></section>
       </section>
       <section class="button-column" aria-labelledby="buzz-status">
         <h2 id="buzz-status" role="status" tabindex="-1">接続中</h2>
+        <svg id="team-flag" viewBox="0 0 208 146" aria-hidden="true" hidden>
+          <ellipse cx="99" cy="135" rx="69" ry="6" fill="#e1e7f8"/>
+          <g class="pennant" fill="none" stroke="#14234a" stroke-width="4" stroke-linejoin="round">
+            <path d="M63 133 46 21" stroke-width="10" stroke-linecap="round"/>
+            <path d="M62 132 45 23" stroke-width="4" stroke="#9cace0" stroke-linecap="round"/>
+            <path d="M47 27C95 -2 122 52 175 20L159 62 185 94C133 125 109 69 57 100Z" fill="var(--flag)"/>
+            <path d="M51 30C94 5 123 55 168 29" stroke="#ffffffa8" stroke-width="5"/>
+            <path d="M58 95C105 62 134 118 179 93L166 77C126 90 112 57 56 78Z" stroke="none" fill="#0e205524"/>
+            <circle cx="45" cy="16" r="9" fill="#ffd348"/>
+            <path id="team-flag-mark" transform="translate(80 35) rotate(8 24 24) scale(2)" stroke-width="1.6" fill="#fff"/>
+          </g>
+          <path d="m21 39-10-4m12 18L7 55m20 12-8 7m155-9 13-5m-16-8 8-12m4 35 12 2" fill="none" stroke="#f6b924" stroke-width="5" stroke-linecap="round"/>
+        </svg>
         <div class="seat-hardware"><button id="buzz" class="buzz buzz--default" aria-label="早押し" type="button" disabled></button></div>
         <div data-item-motion role="status" aria-atomic="true" hidden></div>
         <p id="buzz-instruction">問題文が流れると押せます。</p>
+        <div id="race-reward" hidden>
+          <span>正解順のボーナス</span>
+          <ol><li>1番 <b>＋3点</b></li><li>2番 <b>＋2点</b></li><li>3番 <b>＋1点</b></li></ol>
+        </div>
         <small class="shortcut-hint"><kbd>Space</kbd> でも早押しできます</small>
       </section>
       <section id="answer-board" class="answer-board" hidden></section>
     </div>
     <button type="button" id="view-results" class="btn ghost" hidden>結果を見る</button>
+    <section id="squad-support" aria-label="応援" hidden>
+      <strong id="squad-cheer"></strong>
+      <div><button type="button" data-cheer="👏">拍手</button><button type="button" data-cheer="🔥">応援</button></div>
+    </section>
     <div class="seat-lower">
-      <section class="seat-list"><h2>早押し順 <small>先着5人</small></h2><ol id="ranking-list"></ol></section>
+      <section class="seat-list"><h2><span id="buzz-order">早押し順</span> <small id="buzz-limit">先着5人</small></h2><ol id="ranking-list"></ol></section>
       <section class="seat-list" id="scoreboard" hidden><h2>得点</h2><ol id="score-list"></ol></section>
     </div>
+    <details id="squad-roster" class="seat-fold" hidden><summary>チーム一覧</summary><ul id="squad-list"></ul></details>
     <section id="items-panel" class="seat-tools" style="display:none">
-      <h2>お助けアイテム</h2><p class="item-timing">予約したアイテムは次の問題で発動します。シールドはすぐに装備できます。</p><div id="items-grid" class="items-grid"><div data-item-motion="hand" hidden></div></div>
+      <h2>お助けアイテム</h2><p class="item-timing">予約したアイテムは次の問題で発動します。シールドはすぐに装備できます。</p>
+      <p class="item-timing" id="squad-items" hidden>妨害は相手チームにだけ届きます。シールドは自分専用。得点ボーナスはチームで1つ予約でき、仲間の誰が正解しても有効です。</p>
+      <div id="items-grid" class="items-grid"><div data-item-motion="hand" hidden></div></div>
       <p id="item-queue-hint" class="item-queue-hint"></p><p id="item-message" role="status"></p>
     </section>
     <details class="seat-fold" id="item-feed-panel" hidden><summary>部屋のお知らせ</summary><div class="item-feed-list" id="item-feed-list"></div></details>
@@ -120,15 +158,18 @@
   <dialog id="leave-dialog" class="seat-dialog" aria-labelledby="leave-title"><h2 id="leave-title">部屋から退室しますか？</h2><p>退室すると、この部屋での参加が終了します。</p><div class="seat-actions"><button id="stay" class="btn ghost" type="button" autofocus>回答席に戻る</button><button id="leave" class="btn" type="button">退室する</button></div></dialog>
   <div id="reaction-layer" class="reaction-layer" aria-hidden="true"></div>
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/items-catalog.js"></script><script src="/item-art.js"></script><script src="/item-motion.js"></script>
-  <script src="/answer-board.js"></script>
+  <script src="/items-catalog.js?v=1"></script><script src="/item-art.js"></script><script src="/item-motion.js"></script>
+  <script src="/answer-formats.js?v=spot2"></script>
+  <script src="/answer-board.js?v=spot2"></script>
   <script src="/buzzer-art.js"></script>
   <script src="/buzzer-press.js"></script>
   <script src="/item-log.js"></script>
   <script src="/reactions.js"></script>
   <script src="/lettering.js"></script>
-  <script src="/show-art.js?v=hayaoshia2"></script>
-  <script src="/show.js?v=hayaoshia"></script>
-  <script src="/player.js"></script>
+  <script src="/show-art.js?v=teams1"></script>
+  <script src="/show.js?v=teams1"></script>
+  <script src="/teams.js?v=1"></script>
+  <script src="/player-teams.js?v=1"></script>
+  <script src="/player.js?v=teams1"></script>
 </body>
 </html>

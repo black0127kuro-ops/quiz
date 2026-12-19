@@ -9,6 +9,8 @@
   const workspace = document.getElementById('host-workspace');
   const motion = window.QuizItemMotion.mount(document.querySelector('[data-item-motion]'));
   const formats = window.QuizAnswerFormats;
+  const { inTeams, teamOf } = window.QuizHostTeams;
+  const teamUI = window.QuizHostTeams.mount(hostEmit, openModal, closeModal);
   document.getElementById('room-code').textContent = roomCode || '----';
 
   // ----- 入口で作成した部屋に司会として再接続 -----
@@ -40,6 +42,8 @@
     }
   }
   function unavailable(message, terminal = false) {
+    teamUI.unavailable();
+    hideRaceBanner();
     finishOrder(false);
     closeQuestionMenu();
     motion.clear();
@@ -123,12 +127,17 @@
   const pointSeconds = document.getElementById('point-seconds');
   const pointReference = document.getElementById('point-reference');
   const pointSearch = document.getElementById('point-search');
+  const pointRightOnly = document.getElementById('point-right-only');
+  const pointAreaBox = document.getElementById('point-area-box');
+  const pointAreaMessage = document.getElementById('point-area-message');
 
   const answerBanner = document.getElementById('answer-banner-host');
   const whoEl = document.getElementById('who-host');
   const countEl = document.getElementById('count-host');
   const autoBanner = document.getElementById('auto-banner-host');
   const autoCountEl = document.getElementById('auto-count-host');
+  const raceBanner = document.getElementById('race-banner-host');
+  const raceCount = document.getElementById('race-count-host');
 
   // ----- 状態 -----
   let lastState = null;
@@ -138,6 +147,7 @@
   }
   let answerInterval = null;
   let autoInterval = null;
+  let raceInterval = null;
   // タイトル演出中はサーバから届いた reveal をキューに積み、タイトル終了後に
   // リビール速度で 1 文字ずつ流す。ネットワーク遅延・タブ切替時の setTimeout
   // スロットリング等で「タイトル中に文字が出る」「複数文字が一気に出る」事故を防ぐ。
@@ -187,7 +197,9 @@
   }
   function listAnswer(q) {
     const solution = formats.solution(q);
-    return [formatName(q), solution.answer].filter(Boolean).join('　');
+    const name = lastState?.teamScoring === 'race' && (!q.format || q.format.type === 'oral')
+      ? '口頭・通常早押し' : formatName(q);
+    return [name, solution.answer].filter(Boolean).join('　');
   }
 
   function unlockSound() { window.QuizSound && QuizSound.unlock(); }
@@ -544,6 +556,38 @@
       placeMarker(marker, target);
     });
   }
+  const rightHalf = { left: .5, top: 0, right: 1, bottom: 1 };
+  function areaInset({ left, top, right, bottom }) {
+    return [top, 1 - right, 1 - bottom, left].map(value => value * 100 + '%').join(' ');
+  }
+  function setCoordinateRange(input, low, high) {
+    // The editor accepts tenths of a percent. Keep rounding inside the picture.
+    let min = Math.ceil(low * 1000) / 10;
+    let max = Math.floor(high * 1000) / 10;
+    if (min > max) min = max = (low + high) * 50;
+    input.min = min;
+    input.max = max;
+  }
+  function displayCoordinate(input, value) {
+    input.value = Number.isFinite(value)
+      ? Math.max(Number(input.min), Math.min(Number(input.max), percent(value))) : '';
+  }
+  function showAnswerArea(f) {
+    const area = formats.answerArea(f);
+    const restricted = !!f.answerArea;
+    const half = Object.keys(rightHalf).every(key => area[key] === rightHalf[key]);
+    document.getElementById('point-right-option').hidden = restricted && !half;
+    pointRightOnly.checked = half;
+    pointAreaBox.hidden = !restricted;
+    pointAreaBox.style.inset = areaInset(area);
+    document.getElementById('point-markers').style.clipPath = restricted ? 'inset(' + areaInset(area) + ')' : '';
+    document.getElementById('point-instruction').textContent = restricted
+      ? '青枠の中だけが回答範囲です。違うところを押して正解の中心を置きます。下の数値は画像全体に対する位置です。'
+      : '画像を押して選んだ箇所の中心を置きます。印の内側が正解です。下の数値でも位置を指定できます。';
+    setCoordinateRange(pointX, area.left, area.right);
+    setCoordinateRange(pointY, area.top, area.bottom);
+    pointAreaMessage.textContent = '';
+  }
   function selectTarget(f, index) {
     const targets = targetsOf(f);
     selectedTarget = Math.min(targets.length - 1, Math.max(0, index));
@@ -552,8 +596,9 @@
     pointTarget.value = selectedTarget;
     document.getElementById('target-remove').disabled = targets.length <= 1;
     document.getElementById('target-add').disabled = targets.length >= 8;
-    pointX.value = percent(t.x);
-    pointY.value = percent(t.y);
+    showAnswerArea(f);
+    displayCoordinate(pointX, t.x);
+    displayCoordinate(pointY, t.y);
     pointRadius.value = percent(t.radius);
     renderMarkers(document.getElementById('point-markers'), targets, selectedTarget);
   }
@@ -562,6 +607,22 @@
     selectTarget(questions[selectedIdx].format, index);
     syncEditorToModel();
   }
+  pointRightOnly.addEventListener('change', () => {
+    const f = questions[selectedIdx].format;
+    if (pointRightOnly.checked) {
+      const outside = targetsOf(f).findIndex(target => Number.isFinite(target.x) && target.x < rightHalf.left);
+      if (outside >= 0) {
+        selectTarget(f, outside);
+        pointAreaMessage.textContent = '箇所 ' + (outside + 1) + ' が左側にあります。右側へ移動してから、もう一度チェックしてください。';
+        return;
+      }
+      f.answerArea = { ...rightHalf };
+    } else {
+      delete f.answerArea;
+    }
+    selectTarget(f, selectedTarget);
+    syncEditorToModel();
+  });
   pointTarget.addEventListener('change', () => selectTarget(questions[selectedIdx].format, Number(pointTarget.value)));
   document.getElementById('target-add').addEventListener('click', () => {
     const f = questions[selectedIdx].format;
@@ -630,12 +691,22 @@
     }
     if (type === 'text') return { type, aliases: editVariants.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean) };
     if (type === 'point') {
-      function fraction(input, fallback) {
-        return input.value === '' ? fallback : Math.min(Number(input.max), Math.max(Number(input.min), Number(input.value))) / 100;
+      function coordinate(input, previousValue, low, high) {
+        if (input.value === '') return null;
+        if (input.validity.rangeUnderflow || input.validity.rangeOverflow) return previousValue;
+        if (previousValue >= low && previousValue <= high && input.valueAsNumber === percent(previousValue)) return previousValue;
+        return Math.min(high, Math.max(low, input.valueAsNumber / 100));
       }
+      const area = formats.answerArea(previous);
       const targets = [...targetsOf(previous)];
-      targets[selectedTarget] = { x: fraction(pointX, null), y: fraction(pointY, null), radius: fraction(pointRadius, .08) };
+      const target = targets[selectedTarget];
+      targets[selectedTarget] = {
+        x: coordinate(pointX, target.x, area.left, area.right),
+        y: coordinate(pointY, target.y, area.top, area.bottom),
+        radius: pointRadius.value === '' ? .08 : Math.min(.30, Math.max(.02, pointRadius.valueAsNumber / 100))
+      };
       return { type, image: previous?.image || '', alt: pointAlt.value, targets, ...targets[0],
+        ...(previous?.answerArea ? { answerArea: previous.answerArea } : {}),
         rule: pointRule.value, seconds: Math.min(120, Math.max(10, Math.round(Number(pointSeconds.value) || 10))) };
     }
     return { type: 'oral' };
@@ -686,14 +757,28 @@
     field.addEventListener('change', syncEditorToModel);
   }
   function movePoint(x, y) {
-    pointX.value = percent(Math.min(1, Math.max(0, x)));
-    pointY.value = percent(Math.min(1, Math.max(0, y)));
+    const f = questions[selectedIdx].format;
+    if (!formats.inAnswerArea(f, { x, y })) {
+      pointAreaMessage.textContent = f.answerArea
+        ? 'ここには印を置けません。右の画像の青枠の中を選んでください。'
+        : '画像の中を選んでください。';
+      return;
+    }
+    pointAreaMessage.textContent = '';
+    displayCoordinate(pointX, x);
+    displayCoordinate(pointY, y);
     syncEditorToModel();
     renderMarkers(document.getElementById('point-markers'), targetsOf(questions[selectedIdx].format), selectedTarget);
   }
+  function movePointBy(dx, dy) {
+    const area = formats.answerArea(questions[selectedIdx].format);
+    const x = pointX.value === '' ? (area.left + area.right) / 2 : pointX.valueAsNumber / 100;
+    const y = pointY.value === '' ? (area.top + area.bottom) / 2 : pointY.valueAsNumber / 100;
+    movePoint(Math.max(area.left, Math.min(area.right, x + dx)), Math.max(area.top, Math.min(area.bottom, y + dy)));
+  }
   pointSurface.addEventListener('click', e => {
     if (!e.detail) {
-      movePoint(Number(pointX.value || 50) / 100, Number(pointY.value || 50) / 100);
+      movePointBy(0, 0);
       return;
     }
     const box = pointImage.getBoundingClientRect();
@@ -705,18 +790,26 @@
     if (!offset) return;
     e.preventDefault();
     const step = e.shiftKey ? .05 : .01;
-    movePoint(Number(pointX.value || 50) / 100 + offset[0] * step, Number(pointY.value || 50) / 100 + offset[1] * step);
+    movePointBy(offset[0] * step, offset[1] * step);
   });
   for (const field of [pointX, pointY, pointRadius, pointSeconds]) {
+    function positionError() {
+      if (field !== pointX && field !== pointY) return '';
+      if (!field.validity.rangeUnderflow && !field.validity.rangeOverflow) return '';
+      return (field === pointX ? '左' : '上') + 'から ' + field.min + '〜' + field.max + '% の範囲で指定してください。';
+    }
     field.addEventListener('input', () => {
+      pointAreaMessage.textContent = positionError();
       syncEditorToModelNoPush();
       renderMarkers(document.getElementById('point-markers'), targetsOf(questions[selectedIdx].format), selectedTarget);
     });
     field.addEventListener('change', () => {
+      const error = positionError();
       syncEditorToModel();
       const format = questions[selectedIdx].format;
       pointSeconds.value = format.seconds;
       selectTarget(format, selectedTarget);
+      pointAreaMessage.textContent = error;
     });
   }
   async function decodePointFile(file) {
@@ -739,6 +832,7 @@
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = '#f6f2e7';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+    let answerArea;
     images.forEach((img, i) => {
       const left = i * (panelWidth + gap);
       ctx.fillStyle = '#283746';
@@ -748,13 +842,22 @@
       ctx.fillText(i ? '右　探す画像' : '左　見本', left + 16, 35);
       const scale = Math.min(panelWidth / img.naturalWidth, panelHeight / img.naturalHeight);
       const w = img.naturalWidth * scale, h = img.naturalHeight * scale;
-      ctx.drawImage(img, left + (panelWidth - w) / 2, heading + (panelHeight - h) / 2, w, h);
+      const x = left + (panelWidth - w) / 2;
+      const y = heading + (panelHeight - h) / 2;
+      ctx.drawImage(img, x, y, w, h);
+      if (i === 1) {
+        // Resizing the full canvas below preserves these image-relative coordinates.
+        answerArea = {
+          left: x / canvas.width, top: y / canvas.height,
+          right: Math.min(1, (x + w) / canvas.width), bottom: Math.min(1, (y + h) / canvas.height)
+        };
+      }
     });
-    return canvas;
+    return { src: canvas, answerArea };
   }
   async function preparePointImage(files) {
     const images = await Promise.all(files.map(decodePointFile));
-    const src = images.length === 1 ? images[0] : comparePictures(images);
+    const { src, answerArea } = images.length === 1 ? { src: images[0] } : comparePictures(images);
     const width = src.naturalWidth || src.width, height = src.naturalHeight || src.height;
     for (const longest of [images.length === 2 ? 1200 : 900, 720, 540, 360]) {
       const scale = Math.min(1, longest / Math.max(width, height));
@@ -768,7 +871,7 @@
       for (const quality of [.85, .65]) {
         let data = canvas.toDataURL('image/webp', quality);
         if (!data.startsWith('data:image/webp;')) data = canvas.toDataURL('image/jpeg', quality);
-        if (data.length <= formats.MAX_IMAGE_LENGTH) return data;
+        if (data.length <= formats.MAX_IMAGE_LENGTH) return { image: data, answerArea };
       }
     }
     throw new Error('画像を小さくして選び直してください。');
@@ -780,9 +883,11 @@
     const version = ++imageSelection;
     pointMessage.textContent = '画像を読み込んでいます…';
     try {
-      const image = await preparePointImage(files);
+      const { image, answerArea } = await preparePointImage(files);
       if (imageSelection !== version || questions[selectedIdx] !== q || q.format?.type !== 'point') return;
       const format = { ...q.format, image, ...blankTarget(), targets: [blankTarget()] };
+      if (answerArea) format.answerArea = answerArea;
+      else delete format.answerArea;
       const sizeError = formats.setSizeError(questions.map(it => it === q ? { ...q, format } : it));
       if (sizeError) throw new Error(sizeError);
       q.format = format;
@@ -847,6 +952,7 @@
       text: '',
       answer: '',
       explanation: '',
+      ...(lastState?.teamScoring === 'race' ? { format: { type: 'choice' } } : {}),
       points: 1
     });
     selectedIdx = questions.length - 1;
@@ -861,6 +967,24 @@
   });
   document.getElementById('prepare-set').addEventListener('click', () => {
     document.getElementById('btn-open-sets').click();
+  });
+  document.getElementById('prepare-race').addEventListener('click', async event => {
+    if (questions.length || !hostReady) return;
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      const response = await fetch('/examples/answer-formats.json?v=spot2');
+      if (!response.ok) throw new Error();
+      const sample = await response.json();
+      const list = QuizSetsStore.validateImport(sample.questions.filter(q => q.format && q.format.type !== 'oral'));
+      await verifyQuestionImages(list);
+      if (questions.length || !hostReady || lastState?.teamScoring !== 'race' || lastState.teamLocked) return;
+      prepareList(list, '一斉回答のお試し');
+    } catch {
+      status.textContent = '例題を読み込めませんでした。もう一度お試しください。';
+    } finally {
+      button.disabled = false;
+    }
   });
   document.getElementById('back-to-list').addEventListener('click', () => {
     const row = qListEl.children[selectedIdx];
@@ -1112,6 +1236,16 @@
     const name = document.getElementById('import-name').value.trim() || (typeof obj.name === 'string' && obj.name.trim()) || file.name.replace(/\.json$/i, '');
     return { name, list };
   }
+  function prepareList(list, name) {
+    questions = list;
+    selectedIdx = 0;
+    loadEditor();
+    renderQList();
+    qListEl.scrollTop = 0;
+    pushQuestions(ok => {
+      if (ok) status.textContent = '「' + name + '」の' + list.length + '問を用意しました。';
+    });
+  }
   async function importFile(useNow) {
     const notice = document.getElementById('import-notice');
     const inputs = document.querySelectorAll('[data-pane=import] button, [data-pane=import] input');
@@ -1123,14 +1257,8 @@
       if (!document.getElementById('modal-sets').open) return;
       if (useNow) {
         if (!approveReplacement(name, list.length)) return;
-        questions = list;
-        selectedIdx = 0;
-        loadEditor();
-        renderQList();
-        qListEl.scrollTop = 0;
-        pushQuestions();
+        prepareList(list, name);
         closeModal('modal-sets');
-        status.textContent = '「' + name + '」の' + list.length + '問を用意しました。';
       } else {
         QuizSetsStore.save(name, list);
         notice.textContent = '「' + name + '」の' + list.length + '問を保存しました。';
@@ -1318,7 +1446,12 @@
   }
   function canStart() {
     return hostReady && lastState && !titleActive && !(lastState.questionActive && !lastState.questionStartedAt && !lastState.questionSettled) &&
-      !lastState.revealing && !lastState.answeringId && !lastState.results;
+      !racePending(lastState) && !lastState.revealing && !lastState.answeringId && !lastState.results;
+  }
+  function racePending(state) {
+    return !state.questionSettled && (!!state.race || (
+      state.teamScoring === 'race' && state.questionActive && !!state.answerFormat && state.answerFormat.type !== 'oral'
+    ));
   }
   function showLiveFormat(state) {
     const f = state.questionActive && state.answerFormat;
@@ -1350,13 +1483,19 @@
     start.disabled = !canStart() || idx < 0 || !!questionError(questions[idx]);
     start.textContent = idx < 0 ? (state.questionActive ? '次の問題なし' : '出題する') : '第' + ((state.qNumber || 0) + 1) + '問を出す';
     const automatic = state.answerFormat && state.answerFormat.type !== 'oral';
+    const race = racePending(state);
+    speedSlider.disabled = race;
+    document.getElementById('speed-race-note').hidden = !race;
     document.getElementById('btn-correct').disabled = !ready || !state.answeringId || automatic;
     document.getElementById('btn-wrong').disabled = !ready || !state.answeringId || automatic;
     const paused = state.questionStartedAt && !state.revealing && !state.questionSettled && state.revealIndex < state.questionLength;
-    document.getElementById('btn-resume').disabled = !ready || !paused;
-    document.getElementById('btn-next').disabled = !ready || !!state.answeringId || !(state.nextQuestionIndex >= 0);
-    document.getElementById('btn-reveal-answer').disabled = !ready || !!state.answeringId || !state.buzzOpen;
-    document.getElementById('btn-show-results').disabled = !ready || !!state.answeringId || !(state.players && state.players.length);
+    document.getElementById('btn-resume').disabled = !ready || !paused || race;
+    document.getElementById('btn-next').disabled = !ready || race || !!state.answeringId || !(state.nextQuestionIndex >= 0);
+    const reveal = document.getElementById('btn-reveal-answer');
+    reveal.textContent = race ? '締め切って正解を公開' : '正解を公開';
+    reveal.disabled = !ready || !!state.answeringId || (race ? !state.questionStartedAt : !state.buzzOpen);
+    const hasCompetitors = inTeams(state) ? QuizTeams.standings(state).length : state.players?.length;
+    document.getElementById('btn-show-results').disabled = !ready || race || !!state.answeringId || !hasCompetitors;
     document.getElementById('btn-add-question').disabled = questions.length >= 200;
     document.getElementById('btn-save-set').disabled = !questions.length;
     document.getElementById('btn-clear-questions').disabled = !questions.length;
@@ -1382,13 +1521,26 @@
     prompt.textContent = idx >= 0 && questions[idx].text.trim() ? questions[idx].text : questions.length ? '問題文を入力してください' : '問題を準備しましょう';
     if (!prompt.hidden) qIndexEl.textContent = idx >= 0 ? 'リスト ' + (idx + 1) + ' / ' + questions.length : '';
     const key = state.questionActive ? currentAnswer : questions[idx];
+    const raceHelp = document.getElementById('race-mode-help');
+    document.getElementById('race-practice').hidden = state.teamScoring !== 'race' || state.teamLocked || !!questions.length;
+    raceHelp.hidden = state.teamScoring !== 'race' || !!state.race || (!state.questionActive && !key);
+    if (!raceHelp.hidden) {
+      const type = state.questionActive ? state.answerFormat?.type : key.format?.type;
+      raceHelp.textContent = type && type !== 'oral'
+        ? '一斉回答・自動判定　各組の最初の正解に配点。早い順に＋3点、＋2点、＋1点。'
+        : '口頭の問題は通常早押しです。回答を聞いて司会が正誤を判定します。';
+    }
     const solution = formats.solution(key);
     const keyPanel = document.getElementById('answer-key');
     keyPanel.hidden = !solution.point && (!solution.answer || !!state.explanation);
     document.getElementById('answer-key-value').textContent = solution.answer;
     document.getElementById('key-point').hidden = !solution.point;
     setImage(document.getElementById('key-image'), solution.point ? key.format.image : '', key?.format?.alt);
-    if (solution.point) renderMarkers(document.getElementById('key-markers'), targetsOf(key.format));
+    if (solution.point) {
+      const holder = document.getElementById('key-markers');
+      holder.style.clipPath = key.format.answerArea ? 'inset(' + areaInset(formats.answerArea(key.format)) + ')' : '';
+      renderMarkers(holder, targetsOf(key.format));
+    }
     const readiness = document.getElementById('edit-readiness');
     const error = questions[selectedIdx] ? questionError(questions[selectedIdx]) : '';
     readiness.hidden = !error;
@@ -1429,7 +1581,7 @@
     });
   }
   document.getElementById('btn-reset-scores').addEventListener('click', () => {
-    if (!confirm('全員の得点を0に戻しますか？')) return;
+    if (!confirm(inTeams(lastState) ? '全チームと参加者の得点を0に戻しますか？' : '全員の得点を0に戻しますか？')) return;
     hostEmit('host:resetScores');
   });
 
@@ -1453,6 +1605,12 @@
   function appendHostItemFeed(msg) {
     window.QuizItemLog.append(hostItemFeed, msg);
   }
+  function usableItem(def) {
+    return !(inTeams(lastState) && def.individualOnly);
+  }
+  function selectedItems() {
+    return window.ITEM_CATALOG.filter(item => usableItem(item) && hostItemsState.enabledIds.includes(item.id));
+  }
   function renderHostItemsConfig() {
     if (!hostItemsConfig || !window.ITEM_CATALOG || !itemsEnabledEl) return;
     const locked = hostItemsState.configLocked;
@@ -1470,6 +1628,13 @@
     if (checkNoneBtn) checkNoneBtn.disabled = bulkDisabled;
 
     document.getElementById('item-options').hidden = !enabled;
+    const teamNote = document.getElementById('team-item-note');
+    teamNote.hidden = !inTeams(lastState);
+    if (!teamNote.hidden) {
+      const individual = window.ITEM_CATALOG.filter(def => def.individualOnly).map(def => def.name);
+      teamNote.textContent = '得点ボーナスは各チーム1つまで。仲間の誰が正解しても有効です。シールドは本人だけを守ります。' +
+        individual.join('、') + 'は個人戦専用です。';
+    }
     itemsLockNote.textContent = locked
       ? 'この試合で使える種類は確定しています。'
       : '使う種類を選んでください。第1問を出すと確定します。';
@@ -1492,8 +1657,10 @@
       hostItemsConfig.appendChild(lab);
     });
     for (const cb of hostItemsConfig.querySelectorAll('input')) {
+      const hidden = !usableItem(window.ITEM_CATALOG.find(def => def.id === cb.value));
+      cb.parentElement.hidden = hidden;
       cb.checked = enabled && enabledIds.includes(cb.value);
-      cb.disabled = bulkDisabled;
+      cb.disabled = bulkDisabled || hidden;
       cb.parentElement.classList.toggle('locked', bulkDisabled);
     }
     renderHostGrantPanel();
@@ -1590,11 +1757,9 @@
     if (hostItemsState.configLocked || !itemsEnabledEl || !itemsEnabledEl.checked) return;
     if (!hostItemsConfig) return;
     hostItemsConfig.querySelectorAll('input[type=checkbox]').forEach(cb => {
-      cb.checked = checked;
+      if (!cb.disabled) cb.checked = checked;
     });
-    hostItemsState.enabledIds = checked
-      ? window.ITEM_CATALOG.map(d => d.id)
-      : [];
+    hostItemsState.enabledIds = Array.from(hostItemsConfig.querySelectorAll('input:checked'), input => input.value);
     renderHostItemsConfig();
     pushHostItemsConfig();
   }
@@ -1627,7 +1792,7 @@
 
   function updateGrantItemDesc() {
     if (!grantItemDesc || !grantItemSelect) return;
-    if (!hostItemsState.enabledIds.length) { grantItemDesc.textContent = ''; return; }
+    if (!selectedItems().length) { grantItemDesc.textContent = ''; return; }
     if (grantItemSelect.value === 'random') {
       grantItemDesc.textContent = '有効なアイテム種類の中からランダムに1つ選んで配布します。';
       return;
@@ -1642,21 +1807,30 @@
     hostItemGrantPanel.style.display = hostItemsState.enabled ? '' : 'none';
     const previousItem = grantItemSelect.value;
     const previousPlayer = grantPlayerSelect.value;
-    const pool = window.ITEM_CATALOG.filter(item => hostItemsState.enabledIds.includes(item.id));
+    const pool = selectedItems();
     grantItemSelect.replaceChildren(new Option(pool.length ? '種類をおまかせ' : '選択されている種類はありません', 'random'));
     for (const item of pool) grantItemSelect.add(new Option(item.name, item.id));
     if (pool.some(item => item.id === previousItem)) grantItemSelect.value = previousItem;
     const players = (lastState?.players || []).filter(p => p.connected);
     grantPlayerSelect.replaceChildren(new Option('配布先を選択', ''));
-    for (const p of players) grantPlayerSelect.add(new Option(p.nickname + '（' + p.score + '点）', p.id));
+    for (const p of players) {
+      const team = teamOf(lastState, p.teamId);
+      const prefix = team ? team.name + '　' : '';
+      grantPlayerSelect.add(new Option(prefix + p.nickname + '（' + (team || p).score + '点）', p.id));
+    }
     if (players.some(p => p.id === previousPlayer)) grantPlayerSelect.value = previousPlayer;
     updateGrantControls();
   }
   function updateGrantControls() {
     const allPlayers = lastState?.players || [];
     const connected = allPlayers.filter(p => p.connected);
-    const hasEligibleLowerRank = connected.some(p => allPlayers.filter(other => other.score > p.score).length >= 3);
-    const hasTypes = hostItemsState.enabledIds.length > 0;
+    const teams = inTeams(lastState);
+    const standings = teams ? QuizTeams.standings(lastState) : allPlayers;
+    const hasEligibleLowerRank = connected.some(p => {
+      const entry = teams ? teamOf(lastState, p.teamId) : p;
+      return entry && standings.filter(other => other.score > entry.score).length >= 3;
+    });
+    const hasTypes = selectedItems().length > 0;
     const windowOpen = hostReady && !!lastState?.itemWindowOpen;
     const available = hostItemsState.enabled && windowOpen && hasTypes && connected.length > 0;
     grantItemSelect.disabled = !available;
@@ -1664,6 +1838,10 @@
     document.getElementById('btn-grant-target').disabled = !available || grantItemSelect.value === 'random' || !grantPlayerSelect.value;
     document.getElementById('btn-grant-random').disabled = !available;
     document.getElementById('btn-grant-exclude').disabled = !available || !hasEligibleLowerRank;
+    document.getElementById('btn-grant-exclude').textContent = teams ? '4位以下の組から1人に配る' : '4位以下の人に配る';
+    document.getElementById('btn-grant-exclude').title = teams ? '4位以下のチームから1人を無作為に選びます' : '上位3名以外へ。アイテムは欄の指定またはランダム';
+    document.getElementById('grant-lower-hint').textContent = teams
+      ? '4位以下のチームに接続中の参加者がいません。' : '現在、接続中の参加者に4位以下の人はいません。';
     const hint = document.getElementById('grant-status');
     if (!hasTypes) hint.textContent = '配布できる種類がありません。';
     else if (!windowOpen) hint.textContent = '配布は第1問の前、または問題が終了した後にできます。';
@@ -1733,7 +1911,9 @@
     hostEmit('host:hideResults');
   });
   document.getElementById('btn-replay-quiz').addEventListener('click', () => {
-    if (!confirm('全員の得点とアイテムをリセットして、最初の問題からやり直しますか？')) return;
+    if (!confirm(inTeams(lastState)
+      ? 'チーム分けを維持し、得点とアイテムをリセットしますか？ 次の第1問までに組み替えもできます。'
+      : '全員の得点とアイテムをリセットして、最初の問題からやり直しますか？')) return;
     if (!roomCode) {
       alert('部屋に接続されていません。ページを再読み込みしてください。');
       return;
@@ -1827,6 +2007,7 @@
     motion.setEnabled(state.itemsEnabled && state.hostConnected !== false && !state.results);
     if (Number.isFinite(state.serverNow)) clockOrigin = { server: state.serverNow, local: performance.now() };
     lastState = state;
+    teamUI.update(state);
     syncHostItemsFromState(state);
     renderHostGrantPanel();
     document.getElementById('room-code').textContent = state.code;
@@ -1839,6 +2020,8 @@
       const el = document.createElement('span');
       el.className = 'chip';
       el.textContent = p.nickname;
+      const team = teamOf(state, p.teamId);
+      if (team) el.prepend(QuizTeams.mark(team));
       playersList.appendChild(el);
     });
 
@@ -1876,15 +2059,18 @@
     }
     if (state.answeringId) phaseLabel.textContent = '回答中';
     else if (state.questionSettled) phaseLabel.textContent = '判定終了';
+    else if (racePending(state) && state.questionStartedAt) phaseLabel.textContent = '一斉回答 受付中';
     else if (!state.questionActive && state.currentIndex >= 0) phaseLabel.textContent = '次の問題';
     else if (state.buzzOpen && !state.revealing) phaseLabel.textContent = '早押し受付中';
     const verdict = document.getElementById('host-verdict');
     const last = state.lastJudgement;
-    const text = !last ? '' : last.nickname + 'さん ' + (last.type === 'correct'
+    const lastTeam = teamOf(state, last?.teamId);
+    const text = !last ? '' : (lastTeam ? lastTeam.name + '　' : '') + last.nickname + 'さん ' + (last.type === 'correct'
       ? '正解（' + last.points + '点）' : last.auto ? '時間切れ' : '不正解');
     verdict.hidden = !text;
     if (verdict.textContent !== text) verdict.textContent = text;
     updateAnswerBanner(state);
+    updateRaceBanner(state);
     updateAutoBanner(state);
     if (state.results && !resultsBackdrop.open) showResults(state.results, false);
     if (!state.results && resultsBackdrop.open) closeModal('results-backdrop');
@@ -1908,7 +2094,7 @@
   socket.on('revealEnd', () => {
     caretEl.style.display = 'none';
     stage.classList.remove('paused');
-    phaseLabel.textContent = '出題完了';
+    phaseLabel.textContent = lastState?.race && !lastState.questionSettled ? '一斉回答 受付中' : '出題完了';
   });
   socket.on('revealPause', () => {
     stage.classList.add('paused');
@@ -1994,6 +2180,15 @@
     QuizSound.stopCountdown();
     if (type === 'correct') { QuizSound.play('correct'); flashColor('correct'); }
     else { QuizSound.play('wrong'); flashColor('wrong'); }
+  });
+  socket.on('raceFinished', ({ correctCount }) => {
+    if (correctCount > 0) {
+      QuizSound.stopCountdown();
+      QuizSound.play('correct');
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) flashColor('correct');
+    } else {
+      QuizSound.playCountdownEnd();
+    }
   });
   socket.on('roomClosed', () => {
     sessionStorage.removeItem(tokenKey);
@@ -2092,13 +2287,21 @@
       titleOverlay.classList.remove('show', 'fading');
       titleActive = false;
       updateControls();
-      // 溜まっていた文字をリビール速度で順に流す
-      startRevealReplayIfNeeded();
-      caretEl.style.display = 'inline-block';
+      if (lastState?.race && lastState.questionStartedAt && !lastState.revealing) {
+        clearRevealQueue();
+        typedEl.textContent = lastState.questionVisible;
+        caretEl.style.display = 'none';
+      } else {
+        // 溜まっていた文字をリビール速度で順に流す
+        startRevealReplayIfNeeded();
+        caretEl.style.display = 'inline-block';
+      }
     }, 1800);
   }
 
   function renderRanking(state) {
+    const race = !!state.race || (state.teamScoring === 'race' && (!state.questionActive || state.answerFormat?.type !== 'oral'));
+    document.getElementById('ranking-title').textContent = race ? '正解順' : '早押し順';
     rankingList.innerHTML = '';
     state.buzzes.forEach((b, i) => {
       const li = document.createElement('li');
@@ -2107,22 +2310,35 @@
       li.innerHTML = `
         <span class="pos">${i + 1}</span>
         <span class="nick">${escapeHtml(b.nickname)}</span>
-        <span class="time">${b.time.toFixed(2)} 秒</span>`;
+        <span class="time">${b.time.toFixed(state.race ? 3 : 2)} 秒</span>`;
+      const team = teamOf(state, b.teamId);
+      if (team) li.querySelector('.nick').prepend(QuizTeams.badge(team));
+      if (state.race) {
+        const points = document.createElement('b');
+        points.className = 'race-points';
+        points.textContent = (b.points > 0 ? '＋' : '') + b.points + '点';
+        li.querySelector('.time').prepend(points);
+      }
       rankingList.appendChild(li);
     });
     if (!state.buzzes.length) {
-      rankingList.innerHTML = '<li style="grid-template-columns:1fr;color:var(--muted);">押した人から順に表示されます。</li>';
+      const empty = document.createElement('li');
+      empty.style.cssText = 'grid-template-columns:1fr;color:var(--muted)';
+      empty.textContent = race ? (state.questionSettled ? '正解した組はありません。' : '各組の最初の正解を表示します。')
+        : '押した人から順に表示されます。';
+      rankingList.append(empty);
     }
   }
   function renderScoreboard(state) {
     const focused = scoreList.contains(document.activeElement) ? document.activeElement : null;
     const rows = new Map([...scoreList.querySelectorAll('li[data-player-id]')].map(row => [row.dataset.playerId, row]));
-    if (!state.players.length) {
+    const teams = inTeams(state);
+    const sorted = teams ? QuizTeams.standings(state) : [...state.players].sort((a, b) => (b.score || 0) - (a.score || 0));
+    if (!sorted.length) {
       scoreList.innerHTML = '<li class="muted-note" style="grid-template-columns:1fr;">参加者が入室すると表示されます。</li>';
       return;
     }
     scoreList.querySelector('.muted-note')?.remove();
-    const sorted = [...state.players].sort((a, b) => (b.score || 0) - (a.score || 0));
     let rank = 0;
     sorted.forEach((player, i) => {
       if (!i || sorted[i - 1].score !== player.score) rank = i + 1;
@@ -2135,10 +2351,20 @@
       rows.delete(player.id);
       if (row !== scoreList.children[i]) scoreList.insertBefore(row, scoreList.children[i] || null);
       row.querySelector('.pos').textContent = rank;
-      row.querySelector('.nick').textContent = player.nickname;
+      const name = row.querySelector('.nick');
+      const title = teams ? player.name : player.nickname;
+      if (teams) {
+        name.replaceChildren(QuizTeams.badge(player));
+        const member = state.players.find(p => p.id === player.representativeId);
+        const info = document.createElement('small');
+        info.textContent = member ? member.nickname : state.players.filter(p => p.teamId === player.id).length + '人';
+        name.append(info);
+      } else {
+        name.textContent = title;
+      }
       row.querySelector('.score-value').textContent = player.score || 0;
-      row.querySelector('[data-act=dec]').setAttribute('aria-label', player.nickname + 'を1点減点');
-      row.querySelector('[data-act=inc]').setAttribute('aria-label', player.nickname + 'に1点加点');
+      row.querySelector('[data-act=dec]').setAttribute('aria-label', title + 'を1点減点');
+      row.querySelector('[data-act=inc]').setAttribute('aria-label', title + 'に1点加点');
     });
     rows.forEach(row => row.remove());
     if (focused?.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true });
@@ -2148,7 +2374,11 @@
     if (!t) return;
     const id = t.closest('li').dataset.playerId;
     const delta = t.getAttribute('data-act') === 'inc' ? 1 : -1;
-    hostEmit('host:adjustScore', { socketId: id, delta });
+    if (inTeams(lastState)) {
+      hostEmit('host:adjustTeamScore', { teamId: id, delta }, res => {
+        if (!res?.ok) status.textContent = res?.message || 'チームの得点を変更できませんでした。';
+      });
+    } else hostEmit('host:adjustScore', { socketId: id, delta });
   });
 
   function showAnswerBanner(socketId, deadline) {
@@ -2158,6 +2388,8 @@
       const p = lastState.players.find(p => p.id === socketId);
       const b = lastState.buzzes.find(b => b.socketId === socketId);
       whoEl.textContent = (p && p.nickname) || (b && b.nickname) || '?';
+      const team = teamOf(lastState, p?.teamId || b?.teamId);
+      if (team) whoEl.prepend(QuizTeams.badge(team));
     }
     if (answerInterval) clearInterval(answerInterval);
     const update = () => {
@@ -2176,6 +2408,45 @@
   function updateAnswerBanner(state) {
     if (state.answeringId && state.answerDeadline) showAnswerBanner(state.answeringId, state.answerDeadline);
     else hideAnswerBanner();
+  }
+
+  function hideRaceBanner() {
+    clearInterval(raceInterval);
+    raceInterval = null;
+    raceBanner.hidden = true;
+  }
+  function updateRaceBanner(state) {
+    const { race, questionStartedAt, questionSettled } = state;
+    if (!race || (!questionStartedAt && !questionSettled)) {
+      hideRaceBanner();
+      return;
+    }
+    clearInterval(raceInterval);
+    raceBanner.hidden = false;
+    raceBanner.classList.toggle('is-running', !questionSettled);
+    raceBanner.classList.remove('is-urgent');
+    document.getElementById('race-status').textContent = questionSettled ? '一斉回答 結果' : '一斉回答・自動判定';
+    document.getElementById('race-submitted').textContent = '提出 ' + race.submittedIds.length + '人';
+    const eligible = document.getElementById('race-remaining');
+    eligible.hidden = questionSettled;
+    document.getElementById('race-correct').textContent = '正解 ' + state.buzzes.length + '組';
+    raceCount.hidden = questionSettled || !race.deadline;
+    if (raceCount.hidden) return;
+    QuizSound.startCountdown(race.deadline - serverTime(), race.deadline);
+    const duration = Math.max(1, race.deadline - questionStartedAt);
+    function updateClock() {
+      const now = serverTime();
+      const remaining = Math.max(0, race.deadline - now);
+      const open = race.eligibleIds.filter(id => race.deadlines[id] > now).length;
+      const status = '受付中 ' + open + '人';
+      if (eligible.textContent !== status) eligible.textContent = status;
+      raceCount.textContent = (remaining / 1000).toFixed(1);
+      raceBanner.classList.toggle('is-urgent', remaining <= 5000);
+      raceBanner.style.setProperty('--time-left', Math.min(1, remaining / duration));
+      if (!remaining) clearInterval(raceInterval);
+    }
+    raceInterval = setInterval(updateClock, 100);
+    updateClock();
   }
 
   function showAutoBanner(deadline) {
@@ -2212,6 +2483,7 @@
   function showResults(players, sound) {
     clearTitleOverlay();
     motion.clear();
+    document.getElementById('results-title').textContent = inTeams(lastState) ? 'チーム戦の結果' : '結果発表';
     const sorted = [...players].sort((a, b) => b.score - a.score);
     let rank = 0;
     podiumEl.replaceChildren();
@@ -2221,6 +2493,8 @@
       row.className = 'podium-row show';
       row.classList.toggle('winner', rank === 1);
       row.innerHTML = '<span class="medal">' + rank + '位</span><span class="nick">' + escapeHtml(player.nickname) + '</span><span class="pts">' + player.score + '点</span>';
+      const team = teamOf(lastState, player.id);
+      if (team) row.querySelector('.nick').prepend(QuizTeams.mark(team));
       podiumEl.appendChild(row);
     });
     if (!sorted.length) podiumEl.textContent = '参加者はまだいません。';

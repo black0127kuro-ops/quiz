@@ -26,7 +26,8 @@ test('all example questions are playable, with only the public prompt shown befo
   assert.equal(formats.grade(binary, true), true);
   assert.equal(formats.grade(binary, false), false);
   assert.equal(formats.grade(binary, '○'), null);
-  assert.deepEqual(Object.keys(formats.publicFormat(point)).sort(), ['alt','image','requiredCount','type']);
+  assert.deepEqual(Object.keys(formats.publicFormat(point)).sort(), ['alt','answerArea','image','requiredCount','type']);
+  assert.deepEqual(formats.publicFormat(point).answerArea, { left: 444/872, top: 0, right: 1, bottom: 1 });
   assert.equal(formats.publicFormat(point).requiredCount, 3);
   const targets = point.format.targets;
   assert.deepEqual(formats.solution(point).points, targets);
@@ -35,8 +36,29 @@ test('all example questions are playable, with only the public prompt shown befo
   assert.equal(formats.grade(point, { points: targets.slice(0, 2) }), null);
   const any = { format: { ...point.format, rule: 'any' } };
   assert.equal(formats.grade(any, targets[2]), true);
-  assert.equal(formats.grade(any, { x: 0, y: 0 }), false);
+  assert.equal(formats.grade(any, { x: 0, y: 0 }), null);
+  assert.equal(formats.grade(any, { x: .95, y: 0 }), false);
   assert.equal(formats.grade(any, { x: .8, y: 1.1 }), null);
+});
+
+test('a comparison only accepts its answer panel, including older copies of the harbor sample', () => {
+  const { answerArea, ...old } = example.questions.at(-1).format;
+  assert.deepEqual(formats.normalizeFormat(old).answerArea, answerArea);
+  for (const x of [.15, .49, .5, 443/872]) {
+    assert.equal(formats.inAnswerArea(old, { x, y: .3 }), false);
+    assert.equal(formats.grade({format:old}, {points:[...old.targets.slice(0,2),{x,y:.3}]}), null);
+  }
+  const rect = { left:.6, top:.25, right:.9, bottom:.8 };
+  const f = {type:'point', image:old.image, answerArea:rect, x:.61, y:.26, radius:.12};
+  assert.equal(formats.grade({format:f},{x:.59,y:.26}),null);
+  assert.equal(formats.grade({format:f},{x:.61,y:.22}),null);
+  assert.equal(formats.grade({format:f},{x:.6,y:.25}),true);
+  assert.ok(formats.validateFormat({format:{...f,x:.59}}));
+  assert.ok(formats.draftError({...f,answerArea:{...rect,top:.82}}));
+  assert.ok(formats.draftError({...f,answerArea:{...rect,right:1.1}}));
+  const ordinary = {type:'point',x:.1,y:.2,radius:.04};
+  assert.equal(formats.grade({format:ordinary},{x:.1,y:.2}),true);
+  assert.equal(formats.grade({format:ordinary},{x:.8,y:.5}),false);
 });
 
 test('overlapping spot regions match distinct taps regardless of submission order', () => {

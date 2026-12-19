@@ -7,14 +7,15 @@
   <link rel="icon" href="/signal.svg?v=2" type="image/svg+xml">
   <link rel="stylesheet" href="/theme.css?v=hayaoshia">
   <link rel="stylesheet" href="/reading.css?v=hayaoshia2">
+  <link rel="stylesheet" href="/guide.css?v=theatre1">
   <link rel="stylesheet" href="/item-motion.css">
-  <link rel="stylesheet" href="/answer-board.css">
-  <script defer src="/items-catalog.js"></script>
+  <link rel="stylesheet" href="/answer-board.css?v=spot2">
+  <script defer src="/items-catalog.js?v=1"></script>
   <script defer src="/item-art.js"></script>
   <script defer src="/item-motion.js"></script>
-  <script defer src="/answer-formats.js"></script>
-  <script defer src="/answer-board.js"></script>
-  <script defer src="/guide.js"></script>
+  <script defer src="/answer-formats.js?v=spot2"></script>
+  <script defer src="/answer-board.js?v=spot2"></script>
+  <script defer src="/guide.js?v=theatre1"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">本文へ</a>
@@ -29,7 +30,7 @@
     </header>
     <div class="reading-grid">
       <nav class="contents-nav" aria-label="目次">
-        <h2>目次</h2><a href="#player">クイズに参加する</a><a href="#host">クイズを開催する</a><a href="#audience">観覧・会場投影</a><a href="#answer-formats">回答形式</a><a href="#spot-practice">間違い探しを試す</a><a href="#flow">出題と判定</a><a href="#items">お助けアイテム</a><a href="#faq">困ったとき</a>
+        <h2>目次</h2><a href="#player">クイズに参加する</a><a href="#host">クイズを開催する</a><a href="#teams">チーム戦</a><a href="#audience">観覧・会場投影</a><a href="#answer-formats">回答形式</a><a href="#spot-practice">間違い探しを試す</a><a href="#flow">出題と判定</a><a href="#items">お助けアイテム</a><a href="#faq">困ったとき</a>
       </nav>
       <div class="reading-content">
         <section id="player"><h2>クイズに参加する</h2>
@@ -40,16 +41,18 @@
               <button type="button" data-example="waiting" data-alt="待機中の回答席に集まった3人の名前と出題数" aria-pressed="false"><span>2</span>開始を待つ</button>
               <p hidden>回答席に自分の名前があれば入室完了。「ボタンの設定」で好みの早押しボタンを選べます。</p>
               <button type="button" data-example="buzz" data-alt="早押し受付中の問題文と赤いボタン" aria-pressed="false"><span>3</span>早押しする</button>
-              <p hidden>答えがわかったら赤いボタンか <kbd>Space</kbd> を押します。先着5人まで、ほかの人の回答中にも並べます。</p>
+              <p hidden>答えがわかったら赤いボタンか <kbd>Space</kbd> を押します。個人戦は先着5人まで、ほかの人の回答中にも並べます。</p>
               <button type="button" data-example="answer" data-alt="回答時間と3つの選択肢が表示された回答席" aria-pressed="false"><span>4</span>回答する</button>
               <p hidden>黄色のタイマーが合図です。口頭なら声で答えます。選択式と○×は押した瞬間に送信されます。</p>
             </div>
             <figure><img src="/walkthrough/join.webp" alt="部屋番号とニックネームを入力した参加フォームの例"></figure>
           </div>
+          <p><a href="#teams">チーム戦</a>では、回答席で自分の組と代表を確認します。「一斉回答」のときは早押しせず、直接答えを送ってください。</p>
           <details><summary>本番前に早押しの練習をする</summary><p><a href="/#practice-buzz">早押しチャレンジ</a>で赤いボタンを押し、背景が緑に変わって「今だ！」と出たらもう一度押します。合図からの秒数が短いほど好記録。自己ベストはこのブラウザに残ります。パソコンではスペースキーも使えます。</p></details>
         </section>
         <section id="host"><h2>クイズを開催する</h2>
           <p id="start"><a href="/#host">部屋をつくる</a>を開き、利用規約を確認して部屋を作ります。参加者にはこのサイトのアドレスと部屋番号を伝えましょう。1部屋に80人まで参加できます。</p>
+          <p>最初は個人戦です。組ごとに得点を競うときは、第1問の前に<a href="#teams">チーム戦を設定</a>してください。</p>
           <div id="prepare"></div>
           <div class="tour tour-host" role="group" aria-label="司会席の操作例">
             <div class="tour-steps">
@@ -65,8 +68,47 @@
           <details><summary>問題を保存して次回も使う</summary><p>「セットを保存」でこのブラウザに保存されます。別の端末に移すときは「セットを開く」で目的のセットの「…」を押し、「書き出す」を選びます。</p></details>
           <p><a href="#audience">テレビやプロジェクターに問題を映す方法</a></p>
         </section>
+        <section id="teams"><h2>チーム戦</h2>
+          <p>31人のクラスを<strong>9人・8人・8人・6人</strong>に分けても遊べます。「順番代表」と「一斉回答」を組み合わせると、人数にかかわらず毎問、各組に1回ずつ回答のチャンスがあります。</p>
+          <h3>司会席でチームを作る</h3>
+          <ol class="projection-steps">
+            <li>「チーム分け」を開き、回答する人と採点方式を選びます。</li>
+            <li>チーム数を<strong>2〜12組</strong>から選び、組の名前を入力。「チーム戦にする」を押すと自動で振り分けます。</li>
+            <li>名簿の「移動」で一人ずつ組を変更し、「完了」を押します。「シャッフル」は全員を組み直し、人数差を1人以内にします。</li>
+          </ol>
+          <p>すぐに試すには「一斉回答」を選び、問題リストが空のときに司会席の<strong>「例題4問を読み込む」</strong>を押します。選択式・文字入力・○×・間違い探しを1問ずつ遊べます。自分で問題を作る場合は、問題ごとに回答形式を選んで正解を登録してください。</p>
+          <p>途中参加の人は人数が最も少ない組に入ります。一斉回答が始まってから初めて参加した人は、次の問題から回答できます。</p>
+          <p>第1問を出すと、組み分けとルールは固定されます。変更するには結果発表で「同じ問題でもう一度」を押し、次の試合の前に組み直します。</p>
+          <h3>回答する人を選ぶ</h3>
+          <dl class="key-list formats">
+            <dt>全員参加</dt><dd>全員が毎問挑戦できます。</dd>
+            <dt>順番代表</dt><dd>各組1人が回答。問題ごとに入室順で交代します。</dd>
+            <dt>ランダム代表</dt><dd>毎問、各組から1人を抽選します。接続中の全員に回るまで同じ人は選ばれません。</dd>
+          </dl>
+          <h3>採点方式を選ぶ</h3>
+          <dl class="key-list">
+            <dt>通常早押し</dt><dd>各組で最初に押した1人が回答権を得ます。先着5組まで押した順に並び、正解した組が得点します。</dd>
+            <dt>一斉回答</dt><dd>問題文が流れ始めたら、各自の端末から<strong>1人1回</strong>送信できます。選択式・文字入力・○×・箇所指摘は自動判定です。全員参加なら仲間が間違えても、未回答の人はまだ挑戦できます。<strong>口頭の問題だけは通常早押し</strong>に切り替わり、司会が判定します。</dd>
+          </dl>
+          <figure class="team-score-example">
+            <figcaption>一斉回答で2点の問題に正解したら</figcaption>
+            <ol>
+              <li>1番目<b>5点</b>＋3点</li>
+              <li>2番目<b>4点</b>＋2点</li>
+              <li>3番目<b>3点</b>＋1点</li>
+              <li>4番目以降<b>2点</b>加点なし</li>
+            </ol>
+          </figure>
+          <p>得点になるのは<strong>各組の最初の正解だけ</strong>です。順位はサーバーに正解が届いた順で決まります。得点アイテムを使った場合も、早さの加点は最後です。2点の問題で「ジャックポット」を使い、1番に正解すると、2点 × 2 ＋ 3点 ＝ 7点です。</p>
+          <details>
+            <summary>一斉回答の締切と正解の公開</summary>
+            <p>制限時間は、問題文が流れる時間に回答時間（通常10秒、箇所指摘は設定した秒数）を足した長さです。アイテムで個人の持ち時間が短くなることもあります。</p>
+            <p>全組が正解したとき、回答できる人が全員提出したとき、または時間切れで締め切ります。司会が「締め切って正解を公開」を押して早めに終えることもできます。正解と解説は締切後に公開します。</p>
+          </details>
+          <p><a href="#team-items">チーム戦で使えるお助けアイテム</a></p>
+        </section>
         <section id="audience"><h2>観覧・会場投影とは？</h2>
-          <p>みんなで問題や早押し順、結果を見るための<strong>観覧専用の画面</strong>です。この画面をテレビやプロジェクターで会場の全員に見せることを「会場投影」と呼んでいます。</p>
+          <p>みんなで問題や早押し順、一斉回答の正解順、結果を見るための<strong>観覧専用の画面</strong>です。この画面をテレビやプロジェクターで会場の全員に見せることを「会場投影」と呼んでいます。</p>
           <div class="viewing-guide">
             <div>
               <h3>スマホや別のパソコンで見る</h3>
@@ -96,27 +138,29 @@
             <dt>○×</dt><dd>文が正しければ○、間違っていれば×を押します。</dd>
             <dt>箇所指摘</dt><dd>画像を押して印を付け、まとめて送信。送る前なら選び直せます。</dd>
           </dl>
-          <details><summary>間違い探しの問題を作る</summary><p>「箇所指摘」で画像を1枚、またはお手本と回答用の2枚を用意します。正解の位置を最大8か所まで指定し、許容範囲を調整してください。「どれか1つ」なら1か所、「全部」なら指定数すべてが正解の条件です。回答時間は10〜120秒から選べます。</p></details>
+          <details><summary>間違い探しの問題を作る</summary><p>「箇所指摘」で画像を1枚、またはお手本と回答用の2枚を用意します。2枚を並べると右の絵だけが回答範囲になります。以前の問題や左右を1枚にまとめた画像では「右半分だけを回答範囲にする」にチェックを入れます。</p><p>正解の位置を最大8か所まで指定し、許容範囲を調整してください。「どれか1つ」なら1か所、「全部」なら指定数すべてが正解の条件です。回答時間は10〜120秒から選べます。</p></details>
           <div class="spot-practice" id="spot-practice">
             <h3>港の間違い探し</h3>
-            <p>左がお手本です。右の絵で違うところを3つ選んでください。</p>
+            <p>左のお手本と見比べて、右の絵で違うところを3つ選んでください。印を付けられるのは右の絵だけです。</p>
             <div id="practice-spots" class="answer-board" hidden></div>
             <p id="spot-feedback" role="status"></p>
             <button type="button" id="spot-reveal" class="btn ghost" hidden>答えを見る</button>
             <button type="button" id="spot-reset" class="btn ghost" hidden>もう一度遊ぶ</button>
           </div>
-          <p><a href="/examples/answer-formats.json" download="回答形式を試す5問.json">間違い探し入りの5問セットをダウンロード</a></p>
+          <p><a href="/examples/answer-formats.json?v=spot2" download="回答形式を試す5問.json">間違い探し入りの5問セットをダウンロード</a></p>
           <p>司会席で「セットを開く」→「ファイルから開く」と進み、ダウンロードしたファイルを選んで「今回の出題に使う」を押します。</p>
         </section>
         <section id="flow"><h2>出題と判定</h2>
-          <p>問題を選んで出題すると、問題文が少しずつ表示されます。最初の早押しで文字が止まり、回答時間が始まります。</p>
+          <p><a href="#teams">チーム戦の一斉回答</a>では、文字が流れ始めたら回答できます。正解と解説の公開は締切後です。</p>
+          <h3>通常早押しの進め方</h3>
+          <p>問題文が少しずつ表示されます。最初の早押しで文字が止まり、回答時間が始まります。</p>
           <dl class="key-list">
-            <dt>正解</dt><dd>回答した人に、その問題の配点を加えます。</dd>
+            <dt>正解</dt><dd>個人戦は回答した人に、チーム戦は正解した組に、その問題の配点を加えます。</dd>
             <dt>不正解・時間切れ</dt><dd>次の人へ回答権が移ります。標準の回答時間は1人10秒です。箇所指摘では司会が設定した時間が使われます。</dd>
             <dt>正解と解説</dt><dd>誰かが正解するか、回答待ちの全員が不正解になると、登録した正解と解説を公開します。誰も押さない問題を終えるときは、司会席の「正解を公開」を使います。</dd>
-            <dt>続きを流す</dt><dd>問題文の途中で早押しがあったとき、司会が選べます。その問題の回答順と残り時間を取り消して、止まった文字から再開します。全員がもう一度押せます。得点は引き継ぎます。</dd>
+            <dt>続きを流す</dt><dd>問題文の途中で早押しがあったとき、司会が選べます。その問題の回答順と残り時間を取り消して、止まった文字から再開します。回答できる人はもう一度押せます。得点は引き継ぎます。</dd>
             <dt>自動で次の問題へ</dt><dd>誰も押さずに問題文が最後まで流れたときや、回答待ちの全員が不正解になったときは、次の問題があれば30秒後に出題します。入力途中で出題できない問題は飛ばします。</dd>
-            <dt>結果発表</dt><dd>得点順に結果を表示します。同じ得点の人は同じ順位です。</dd>
+            <dt>結果発表</dt><dd>個人戦は人ごと、チーム戦は組ごとに得点順で表示します。同点なら同じ順位です。</dd>
           </dl>
           <details><summary>司会のキーボード操作</summary><p><kbd>Space</kbd> で進行、<kbd>O</kbd> または <kbd>1</kbd> で正解、<kbd>X</kbd> または <kbd>2</kbd> で不正解。<kbd>?</kbd> で一覧を開けます。文字を入力している間は、入力が優先されます。</p></details>
         </section>
@@ -124,40 +168,86 @@
           <p>予約したアイテムは次の問題で発動します。シールドだけはその場で装備します。</p>
           <div class="animation-demo" id="item-animations">
             <h3>アイテムの演出を試す</h3>
-            <label for="animation-choice">アイテム</label>
-            <select id="animation-choice"></select>
+            <div class="animation-choice-row">
+              <label for="animation-choice">全16種</label>
+              <select id="animation-choice"></select>
+            </div>
+            <p id="animation-description"></p>
+            <div class="theatre-link">
+              <div><b>ヘルプ限定の追加演出</b><span>使った人と、効果を受けた人の様子を同時に再生します。試合には影響しません。</span></div>
+              <button type="button" class="btn" id="preview-pair" aria-haspopup="dialog" aria-controls="item-theatre">2画面で見比べる</button>
+            </div>
+            <h4>試合中の表示</h4>
             <div class="animation-demo__stage"><div id="animation-sample" hidden></div></div>
             <div class="animation-demo__controls">
               <button type="button" class="btn" id="preview-use">使用時を再生</button>
               <button type="button" class="btn ghost" id="preview-effect">発動時を再生</button>
             </div>
-            <p id="animation-description"></p>
           </div>
           <h3>司会が配るとき</h3>
           <p>第1問を出す前に、司会席の「お助けアイテム」で今回使う種類を選びます。「選択を外す」で全種類の配布を止められます。第1問が始まると種類は変更できません。</p>
-          <p>配れるのは試合前と問題の合間です。誰も押さなかったときは「正解を公開」でその問題を終えてください。接続中の人だけが受け取れます。「4位以下の人に配る」では、同点の人は同じ順位です。</p>
+          <p>配れるのは試合前と問題の合間です。通常早押しで誰も押さなかったときは「正解を公開」でその問題を終えてください。接続中の人だけが受け取れます。「4位以下の人に配る」では、同点の人は同じ順位です。</p>
           <h3>参加者が使うとき</h3>
           <p>回答席で手持ちから1個選ぶと予約できます。シールドはほかのアイテムと併用できます。</p>
+          <h3 id="team-items">チーム戦で使うとき</h3>
+          <p>個人戦では全16種類、チーム戦では「チーム戦でも使える」と表示された10種類が使えます。</p>
+          <p>得点ボーナスの予約は<strong>1問につき各組1つ</strong>。組の誰が正解しても有効です。妨害は相手の組だけに届き、シールドは使った本人だけを守ります。</p>
+          <p>「4位以下の組から1人に配る」では、対象の組を抽選し、その組から1人に配ります。「個人戦専用」の6種類はチーム戦で配布・使用できません。手持ちの分は個人戦に戻すと再び使えます。</p>
           <details>
-            <summary>アイテムと効果の一覧</summary>
+            <summary>アイテムと効果の一覧（全16種）</summary>
             <p>回数は1人が1試合で使える上限です。手持ちと使った分の合計が上限に達すると、それ以上は受け取れません。名前を押すと演出を試せます。</p>
             <dl class="item-reference" id="items-guide-table"></dl>
           </details>
           <details>
-            <summary>同点になったり、予約後に順位が変わったりしたら？</summary>
+            <summary>個人戦で同点になったり、予約後に順位が変わったりしたら？</summary>
             <p>得点を奪う相手や交換する相手が同点で決まらないときは予約できません。出題時にもう一度、順位と点差を確認します。条件を満たさなくなっていればアイテムは手元に戻り、使用回数も減りません。</p>
             <p>「トップ課税」は同点の人全員に1点ずつ配れないときは発動しません。「下克上ダブル」は予約した時点で4位以下なら、出題前に3位以上になっても使えます。</p>
           </details>
         </section>
         <section id="faq"><h2>困ったとき</h2>
           <details><summary>部屋に入れません</summary><p>番号をもう一度司会に確認してください。同じサイトを開いていることも確認します。主催者のPCでサイトを起動している場合は、そのPCにアクセスできるネットワークから参加してください。</p></details>
-          <details><summary>押しても順番に入りません</summary><p>回答席の受付状態を確認してください。出題待ち、受付終了、すでに押した場合は、新しく早押しできません。</p></details>
+          <details><summary>押しても順番に入りません</summary><p>回答席の受付状態を確認してください。出題待ち、受付終了、すでに押した場合は、新しく早押しできません。チーム戦は各組1枠です。代表制では今回の代表だけが押せます。一斉回答では端末から直接答えます。</p></details>
           <details><summary>通信が切れました</summary><p>元のタブで接続の復帰を待ってください。司会・参加者とも、切断後60秒間は再接続用に部屋や参加記録を保持します。すでに始まった回答や自動進行のタイマーは進み続けます。司会が部屋を閉じる操作をしたときは、その場で終了します。</p></details>
           <details><summary>保存した問題が見つかりません</summary><p>問題を保存した端末の同じブラウザ・同じサイトを開いてください。ブラウザのサイトデータを消すと、保存した問題や音源も消去されます。</p></details>
         </section>
       </div>
     </div>
   </main>
+  <dialog id="item-theatre" aria-labelledby="theatre-title" aria-describedby="theatre-description">
+    <div class="theatre-body">
+      <header class="theatre-header">
+        <b>ヘルプ限定の追加演出</b>
+        <button class="btn ghost" type="button" id="theatre-close" autofocus>閉じる</button>
+      </header>
+      <div class="theatre-picker">
+        <button class="btn ghost" type="button" id="theatre-prev" aria-label="前のアイテム"></button>
+        <div aria-live="polite" aria-atomic="true">
+          <span id="theatre-index"></span><h2 id="theatre-title"></h2>
+        </div>
+        <button class="btn ghost" type="button" id="theatre-next" aria-label="次のアイテム"></button>
+      </div>
+      <p id="theatre-loading" role="status">演出を読み込んでいます。</p>
+      <div id="theatre-player" hidden>
+        <div class="theatre-screens">
+          <figure>
+            <figcaption><strong>使った人</strong><span id="theatre-action"></span></figcaption>
+            <canvas id="theatre-use" width="800" height="450" aria-hidden="true"></canvas>
+          </figure>
+          <figure>
+            <figcaption><strong id="theatre-role"></strong><span id="theatre-result"></span></figcaption>
+            <canvas id="theatre-hit" width="800" height="450" aria-hidden="true"></canvas>
+          </figure>
+        </div>
+        <div class="theatre-controls">
+          <button type="button" class="btn" id="theatre-play">再生</button>
+          <input type="range" id="theatre-seek" min="0" max="3" value="0" step=".01" aria-label="再生位置（秒）">
+          <span id="theatre-time" aria-hidden="true">0.0 / 3.0</span>
+          <button type="button" class="btn ghost" id="theatre-sound" aria-pressed="false">効果音 オフ</button>
+        </div>
+      </div>
+      <p id="theatre-description"></p>
+    </div>
+  </dialog>
   <footer class="site-footer reading-footer"><span>クイズハヤオシア</span><a href="/terms">利用規約</a></footer>
 </body>
 </html>

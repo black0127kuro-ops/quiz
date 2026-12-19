@@ -6,10 +6,12 @@
   <link rel="icon" href="/signal.svg?v=2" type="image/svg+xml">
   <link rel="stylesheet" href="/theme.css?v=hayaoshia">
   <link rel="stylesheet" href="/item-motion.css">
-  <link rel="stylesheet" href="/answer-board.css">
+  <link rel="stylesheet" href="/answer-board.css?v=spot2">
   <link rel="stylesheet" href="/reactions.css">
+  <link rel="stylesheet" href="/teams.css?v=1">
   <link rel="stylesheet" href="/audience.css?v=hayaoshia2">
   <link rel="stylesheet" href="/show.css">
+  <link rel="stylesheet" href="/audience-teams.css?v=2">
 </head>
 <body class="seat-page audience-page" data-view="entry">
   <header class="site-header"><div class="site-header-inner">
@@ -74,6 +76,7 @@
         <div id="lobby" hidden>
           <h2>部屋番号</h2><strong id="join-code"></strong>
           <p>参加は <b id="site-address"></b> から</p>
+          <p id="team-rule" hidden></p>
         </div>
       </div>
     </section>
@@ -95,8 +98,20 @@
         </div>
         <aside class="aud-ledger">
           <section class="seat-list" id="attendees" hidden><h2>参加者<small id="aud-count"></small></h2><ol id="attendee-list"></ol></section>
-          <section class="seat-list" id="buzz-order"><h2>早押し順 <small>先着5人</small></h2><ol id="queue"></ol></section>
-          <section class="seat-list" id="scores" hidden><h2>得点</h2><ol id="score-list"></ol></section></aside>
+          <section id="team-roster" hidden>
+            <h2>チーム分け<small id="team-count"></small></h2>
+            <div id="team-members" tabindex="0" aria-label="チームのメンバー" role="region"></div>
+          </section>
+          <section class="seat-list" id="buzz-order"><h2><span id="queue-title">早押し順</span><small id="queue-limit">先着5人</small></h2><ol id="queue"></ol></section>
+          <section class="seat-list" id="scores" hidden>
+            <h2><span id="score-title">得点</span><small id="race-note" role="status" hidden></small></h2>
+            <ol id="score-list"></ol>
+          </section>
+          <section class="seat-list" id="team-lineup" hidden>
+            <h2 id="lineup-title">チーム</h2>
+            <ol id="lineup-list"></ol>
+          </section>
+        </aside>
       </div>
     </div>
     <section class="aud-results" id="final-results" hidden>
@@ -116,7 +131,7 @@
           <path d="M43 118q9 33 49 55-7-35-49-55m234 0q-9 33-49 55 7-35 49-55M65 169q10 17 35 16-14-18-35-16m190 0q-10 17-35 16 14-18 35-16" fill="#ffdb6e"/>
           <path d="m40 50 5 14 14 5-14 5-5 14-5-14-14-5 14-5Zm231 39 5 14 14 5-14 5-5 14-5-14-14-5 14-5Z" fill="#fff"/>
         </svg>
-        <h2>結果発表</h2>
+        <h2 id="result-title">結果発表</h2>
         <div id="winner-line"></div>
       </div>
       <ol class="seat-results" id="podium"></ol>
@@ -124,12 +139,15 @@
   </main>
   <div id="reaction-layer" class="reaction-layer" aria-hidden="true"></div>
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/items-catalog.js"></script><script src="/item-art.js"></script><script src="/item-motion.js"></script>
-  <script src="/answer-board.js"></script>
+  <script src="/items-catalog.js?v=1"></script><script src="/item-art.js"></script><script src="/item-motion.js"></script>
+  <script src="/answer-formats.js?v=spot2"></script>
+  <script src="/answer-board.js?v=spot2"></script>
   <script src="/reactions.js"></script>
   <script src="/lettering.js"></script>
-  <script src="/show-art.js?v=hayaoshia2"></script>
-  <script src="/show.js?v=hayaoshia"></script>
-  <script src="/audience.js?v=2"></script>
+  <script src="/teams.js?v=1"></script>
+  <script src="/show-art.js?v=teams1"></script>
+  <script src="/show.js?v=teams1"></script>
+  <script src="/audience-teams.js?v=2"></script>
+  <script src="/audience.js?v=teams2"></script>
 </body>
 </html>

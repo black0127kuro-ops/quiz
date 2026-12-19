@@ -7,7 +7,9 @@
   <link rel="icon" href="/signal.svg?v=2" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css" />
   <link rel="stylesheet" href="/theme.css?v=hayaoshia" />
-  <link rel="stylesheet" href="/host.css" />
+  <link rel="stylesheet" href="/host.css?v=teams2" />
+  <link rel="stylesheet" href="/teams.css?v=1">
+  <link rel="stylesheet" href="/host-teams.css?v=1">
   <link rel="stylesheet" href="/item-motion.css" />
   <link rel="stylesheet" href="/item-log.css">
   <link rel="stylesheet" href="/reactions.css">
@@ -28,7 +30,13 @@
   <main id="main" class="host-shell" tabindex="-1">
     <div class="host-head">
       <div>
-        <h1>司会席</h1>
+        <div class="host-title-row">
+          <h1>司会席</h1>
+          <button type="button" id="btn-teams" aria-haspopup="dialog" aria-controls="team-dialog" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V4m0 0c6-5 10 4 16 0v10c-6 4-10-5-16 0"/></svg>
+            <span id="host-team-label">チーム分け</span>
+          </button>
+        </div>
         <p class="host-status" id="connection-status" role="status">部屋に接続しています…</p>
         <a href="/" id="recovery-link" hidden>入口へ戻る</a>
       </div>
@@ -77,6 +85,20 @@
             </svg>
             <div class="title-overlay" id="title-overlay">第１問</div>
           </div>
+          <p id="race-mode-help" hidden></p>
+          <div id="race-practice" hidden>
+            <div><strong>一斉回答のお試し</strong><span>選択式・文字入力・○×・間違い探し</span></div>
+            <button id="prepare-race" class="btn small ghost" type="button">例題4問を読み込む</button>
+          </div>
+          <div id="race-banner-host" class="answer-banner" hidden>
+            <div>
+              <b id="race-status">一斉回答</b>
+              <div class="race-totals" role="status" aria-atomic="true">
+                <span id="race-submitted"></span><span id="race-remaining"></span><span id="race-correct"></span>
+              </div>
+            </div>
+            <div class="count" id="race-count-host" aria-label="一斉回答の残り秒数"></div>
+          </div>
           <div id="live-format" class="live-format" hidden>
             <p id="live-format-label"></p>
             <ol id="live-options" hidden></ol>
@@ -117,11 +139,12 @@
         </section>
         <aside class="host-roster" aria-label="参加状況">
           <div class="ranking">
-            <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7H3v13h3m5-17h2v17h-2zm7 8h3v9h-3M2 20h20"/></svg>早押し順</h3>
+            <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7H3v13h3m5-17h2v17h-2zm7 8h3v9h-3M2 20h20"/></svg><span id="ranking-title">早押し順</span></h3>
             <ol id="ranking-list"></ol>
           </div>
           <div class="scoreboard">
-            <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v5c0 4-2 6-5 6s-5-2-5-6zm0 2H3c0 5 1 6 5 6m9-6h4c0 5-1 6-5 6m-4 3v5m-4 1h8"/></svg>得点表</h3>
+            <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v5c0 4-2 6-5 6s-5-2-5-6zm0 2H3c0 5 1 6 5 6m9-6h4c0 5-1 6-5 6m-4 3v5m-4 1h8"/></svg><span id="score-title">得点表</span></h3>
+            <p id="host-team-summary" hidden></p>
             <ol id="score-list"></ol>
           </div>
           <button id="btn-show-results" class="btn ghost" disabled>全員に結果を発表</button>
@@ -195,12 +218,13 @@
                   <label>右・探す画像<input id="point-search" type="file" accept="image/png,image/jpeg,image/webp"></label>
                 </div>
                 <button id="point-compose" type="button" class="btn small secondary">2枚を並べる</button>
-                <p class="field-hint">作成後、右側の違うところに正解を置いてください。</p>
+                <p class="field-hint">右の画像だけが回答範囲になります。左の見本や見出し、余白には印を置けません。</p>
               </details>
               <p id="point-message" class="field-hint" role="status"></p>
               <div id="point-controls" hidden>
                 <label for="point-alt">画像の説明</label>
                 <input id="point-alt" type="text" maxlength="200" placeholder="例: 日本の都道府県を示す地図">
+                <label id="point-right-option"><input id="point-right-only" type="checkbox">左右を比べる画像で、右半分だけを回答範囲にする</label>
                 <div class="target-toolbar">
                   <label>編集する正解箇所<select id="point-target"></select></label>
                   <button id="target-add" type="button" class="btn small ghost">箇所を追加</button>
@@ -208,15 +232,17 @@
                 </div>
                 <p id="point-instruction" class="field-hint">画像を押して選んだ箇所の中心を置きます。印の内側が正解です。下の数値でも位置を指定できます。</p>
                 <div class="point-frame">
-                  <button id="point-surface" class="point-surface" type="button" aria-label="正解の中心を移動" aria-describedby="point-instruction point-key-help">
+                  <button id="point-surface" class="point-surface" type="button" aria-label="正解の中心を移動" aria-describedby="point-instruction point-area-message point-key-help">
                     <img id="point-image" alt="出題に使う画像" draggable="false">
+                    <span id="point-area-box" aria-hidden="true" hidden></span>
                     <span id="point-markers" aria-hidden="true"></span>
                   </button>
                 </div>
-                <p id="point-key-help" class="field-hint">画像にフォーカスして矢印キーで1%、Shift＋矢印キーで5%移動します。</p>
+                <p id="point-area-message" class="field-hint" role="status"></p>
+                <p id="point-key-help" class="field-hint">画像にフォーカスし、印がないときはEnterで回答範囲の中央に置けます。矢印キーで1%、Shift＋矢印キーで5%移動します。</p>
                 <div class="point-coordinates">
-                  <label>左から（%）<input type="number" id="point-x" min="0" max="100" step="0.1" value="50"></label>
-                  <label>上から（%）<input type="number" id="point-y" min="0" max="100" step="0.1" value="50"></label>
+                  <label>左から（%）<input type="number" id="point-x" min="0" max="100" step="0.1" value="50" aria-describedby="point-area-message"></label>
+                  <label>上から（%）<input type="number" id="point-y" min="0" max="100" step="0.1" value="50" aria-describedby="point-area-message"></label>
                   <label>許容半径（%）<input type="number" id="point-radius" min="2" max="30" step="0.1" value="8"></label>
                 </div>
                 <p class="field-hint">許容半径は画像の横・縦それぞれの2〜30%で指定します。</p>
@@ -246,6 +272,7 @@
               <span>速</span>
               <output id="speed-val" for="speed">約7字／秒</output>
             </div>
+            <p id="speed-race-note" class="muted-note" hidden>一斉回答の締切までは、問題文の速さを変更できません。</p>
             <button id="btn-open-sounds" class="btn ghost small">効果音を設定</button>
           </details>
           <details>
@@ -256,6 +283,7 @@
             </label>
             <div id="item-options" hidden>
               <p class="item-timing">予約したアイテムは次の問題で発動します。シールドはすぐに装備できます。</p>
+              <p id="team-item-note" class="muted-note" hidden></p>
               <p id="items-lock-note" class="muted-note compact-hint"></p>
               <div class="items-config-actions row" style="gap:8px;margin-bottom:8px;">
                 <button type="button" id="items-check-all" class="btn small ghost">すべて選ぶ</button>
@@ -311,6 +339,60 @@
     <p class="site-footer-nav"><a href="/terms.html" target="_blank" rel="noopener">利用規約</a></p>
     <p class="site-footer-copy">クイズハヤオシア</p>
   </footer>
+
+  <dialog id="team-dialog" aria-labelledby="team-title">
+    <div class="team-dialog-head">
+      <h2 id="team-title">チーム分け</h2>
+      <span id="team-players"></span>
+      <button type="button" class="btn ghost" data-close-modal="team-dialog" aria-label="チーム分けを閉じる">閉じる</button>
+    </div>
+    <div class="team-dialog-main">
+      <div id="team-options">
+        <fieldset class="team-rules team-participation">
+          <legend>回答する人</legend>
+          <label><input type="radio" name="team-rule" value="open" checked>
+            <span><b>全員参加</b>全員が毎問、挑戦できます。</span>
+          </label>
+          <label><input type="radio" name="team-rule" value="relay">
+            <span><b>順番代表</b>各組1人ずつ、問題ごとに順番に交代します。</span>
+          </label>
+          <label><input type="radio" name="team-rule" value="random">
+            <span><b>ランダム代表</b>毎問、各組から1人を抽選。全員に回るまで重複しません。</span>
+          </label>
+        </fieldset>
+        <fieldset class="team-rules">
+          <legend>採点方式</legend>
+          <label><input type="radio" name="team-scoring" value="buzz" checked>
+            <span><b>通常早押し</b>押した順に回答。各組で最初に押した1人が回答権を得ます。</span>
+          </label>
+          <label><input type="radio" name="team-scoring" value="race" aria-describedby="team-race-info">
+            <span><b>一斉回答</b>各自の端末から1人1回。各組の最初の正解に得点が入ります。</span>
+          </label>
+        </fieldset>
+        <p id="team-race-info" hidden>
+          選択式・文字入力・○×・箇所指摘を自動判定。通常の配点に、正解の早い組から順に
+          <b>＋3点</b>、<b>＋2点</b>、<b>＋1点</b>。4位以下は通常点です。口頭の問題だけは通常早押しに切り替わり、司会が判定します。
+        </p>
+        <div class="team-size-controls">
+          <label for="team-count">チーム数</label>
+          <select id="team-count"></select>
+          <button id="team-shuffle" type="button" class="btn ghost" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h2c6 0 7 12 13 12h3m-4-4 4 4-4 4M3 18h2q3 0 5-4m4-5q2-3 4-3h3m-4-4 4 4-4 4"/></svg>
+            シャッフル
+          </button>
+        </div>
+      </div>
+      <p id="team-instructions"></p>
+      <div id="team-roster"></div>
+    </div>
+    <div class="team-dialog-footer">
+      <p id="team-feedback" role="status"></p>
+      <div class="team-actions">
+        <button class="btn ghost" id="team-off" type="button" hidden>個人戦に戻す</button>
+        <button class="btn" id="team-save" type="button">チーム戦にする</button>
+      </div>
+    </div>
+  </dialog>
 
   <dialog id="name-dialog" class="modal-backdrop" aria-labelledby="name-title">
     <form class="modal" id="set-name-form">
@@ -414,16 +496,18 @@
   <script src="/socket.io/socket.io.js"></script>
   <script src="/sound.js?v=hayaoshia"></script>
   <script src="/presets.js"></script>
-  <script src="/answer-formats.js"></script>
+  <script src="/answer-formats.js?v=spot2"></script>
   <script src="/quiz-sets-store.js"></script>
-  <script src="/items-catalog.js"></script>
+  <script src="/items-catalog.js?v=1"></script>
   <script src="/item-art.js"></script>
   <script src="/item-motion.js"></script>
   <script src="/item-log.js"></script>
   <script src="/reactions.js"></script>
   <script src="/lettering.js"></script>
-  <script src="/show-art.js?v=hayaoshia2"></script>
-  <script src="/show.js?v=hayaoshia"></script>
-  <script src="/host.js"></script>
+  <script src="/show-art.js?v=teams1"></script>
+  <script src="/show.js?v=teams1"></script>
+  <script src="/teams.js?v=1"></script>
+  <script src="/host-teams.js?v=1"></script>
+  <script src="/host.js?v=teams2"></script>
 </body>
 </html>

@@ -58,7 +58,11 @@
     const main = layer(document.body, 'full');
     const card = projector ? layer(document.querySelector('.aud-ledger'), 'card') : null;
     const results = dialog ? layer(dialog.querySelector('.results-modal') || dialog, 'in-dialog') : main;
-    let counting;
+    let counting, teams = [];
+    function teamData(id) {
+      const team = teams.find(t => t.id === id);
+      return team && { name: team.name, color: window.QuizTeams.color(team) };
+    }
     function stop() {
       counting = null;
       card?.clear();
@@ -74,12 +78,14 @@
       main.clear();
       if (projector) main.play('question', 1680, { number: String(qNumber) });
     });
-    socket.on('showResults', ({ players }) => {
+    socket.on('showResults', ({ players, teamRule }) => {
       stop();
       if (!players.length) return;
       const name = players.filter(p => p.score === players[0].score).map(p => p.nickname);
       results.play('roll', rollMs, {}, 0, () => {
-        if (projector) main.play('winner', 3000, { name });
+        if (projector) main.play('winner', 3000, {
+          name, teamRule, team: teamData(players[0].id), score: players[0].score
+        });
       });
     });
     if (!projector) return;
@@ -92,11 +98,12 @@
         card.play('item', 1540, { item: item.name });
       }
     });
-    socket.on('judgement', ({ type, auto }) => {
+    socket.on('judgement', ({ type, auto, teamId, points }) => {
       if (card.cue !== 'item') card.clear();
       counting = null;
       if (auto) main.play('countdown', 820, {}, 3000);
-      else main.play(type === 'correct' ? 'correct' : 'wrong', type === 'correct' ? 1190 : 760);
+      else main.play(type === 'correct' ? 'correct' : 'wrong', type === 'correct' ? 1190 : 760,
+        { team: teamData(teamId), points });
     });
     socket.on('questionResume', stop);
     socket.on('timersStop', () => {
@@ -105,6 +112,7 @@
     });
     return {
       update(s, previous) {
+        teams = s.teams || [];
         if (!s.hostConnected) return stop();
         if (counting && counting !== (s.answerDeadline || s.autoAdvanceDeadline)) {
           counting = null;
@@ -112,7 +120,8 @@
         }
         if (s.answeringId && previous && s.answerDeadline !== previous.answerDeadline) {
           const player = s.players.find(p => p.id === s.answeringId);
-          if (player) card.play('buzz', main.cue ? 1900 : 1200, { name: player.nickname });
+          if (player) card.play('buzz', main.cue ? 1900 : 1200,
+            { name: player.nickname, team: teamData(player.teamId) });
         }
         if (s.questionStartedAt && main.cue === 'question') main.clear();
       },

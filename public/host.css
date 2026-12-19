@@ -10,7 +10,7 @@
 .header-inner nav a, .room-members, .host-roster h3, .stage-actions button, .play-question { display: inline-flex; align-items: center; gap: 8px; }
 .header-inner nav a { color: var(--text); font-size: 14px; text-decoration: none; font-weight: 600; min-height: 44px; }
 .header-inner nav a:hover, .host-utilities button:hover, #back-to-list:hover { text-decoration: underline; text-underline-offset: 4px; }
-.host-page :is(.header-inner, .room-members, .host-roster, .stage-actions, .library-toolbar, .q-item, .set-heading) svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.85; stroke-linejoin: round; stroke-linecap: round; }
+.host-page :is(.header-inner, .room-members, .host-roster h3, .stage-actions, .library-toolbar, .q-item, .set-heading) svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.85; stroke-linejoin: round; stroke-linecap: round; }
 .host-head { justify-content: space-between; padding-block: 26px 21px; }
 .host-head h1 { font: 800 clamp(28px,3.3vw,36px)/1.25 var(--font); margin: 0; }
 .host-status { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
@@ -296,6 +296,10 @@
 .host-page .boolean-options { display: flex; gap: 8px 20px; flex-wrap: wrap; }
 .host-page .boolean-options label { display: inline-flex; align-items: center; gap: 6px; margin: 2px 0; color: var(--text); cursor: pointer; }
 .host-page #point-file { max-width: 100%; }
+.host-page #point-right-option { display: flex; align-items: center; gap: 8px; padding: 8px 0; cursor: pointer; }
+.host-page #point-right-only { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.host-page #point-area-message { color: var(--bad); font-weight: 650; }
+.host-page #point-area-message:empty { display: none; }
 .host-page .point-compare { margin: 8px 0 12px; padding-block: 6px; border-block: 1px solid var(--hairline); }
 .host-page .point-compare summary { padding-block: 4px; cursor: pointer; font-weight: 600; font-size: 14px; }
 .host-page .compare-files, .host-page .point-rules { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
@@ -306,6 +310,11 @@
 .host-page .point-frame { margin: 6px 0; text-align: center; line-height: 0; background: var(--bg-2); }
 .host-page .point-surface, .host-page .point-key-surface { position: relative; display: inline-block; max-width: 100%; overflow: hidden; vertical-align: middle; padding: 0; border: 0; border-radius: 0; line-height: 0; background: transparent; cursor: crosshair; }
 .host-page .point-key-surface { cursor: default; }
+.host-page #point-area-box {
+  position: absolute; pointer-events: none;
+  box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 0 3px #fff, 0 0 0 100vmax #151e3814;
+}
+.host-page #point-markers, .host-page #key-markers { position: absolute; inset: 0; pointer-events: none; }
 .host-page .point-frame img { display: inline-block; max-width: 100%; max-height: min(340px, 60vh); width: auto; height: auto; vertical-align: middle; }
 .host-page .point-marker { position: absolute; transform: translate(-50%, -50%); border: 2px solid var(--accent); border-radius: 50%; box-shadow: 0 0 0 1px #fff, inset 0 0 0 1px #fff; background: #344ed82e; pointer-events: none; }
 .host-page .point-marker::before, .host-page .point-marker::after { content: ''; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: var(--accent); box-shadow: 0 0 0 1px #fff; }

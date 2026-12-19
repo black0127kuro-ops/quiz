@@ -26,6 +26,36 @@
       radius: radiusInRange(r?.radius) ? r.radius : .10 };
   }
 
+  // All positions remain relative to the full image, including when zoomed.
+  const fullImage = Object.freeze({ left: 0, top: 0, right: 1, bottom: 1 });
+  function validArea(a) {
+    return !!a && [a.left, a.top, a.right, a.bottom].every(coordinate) &&
+      a.left < a.right && a.top < a.bottom;
+  }
+  function answerArea(f) {
+    if (validArea(f?.answerArea)) {
+      const { left, top, right, bottom } = f.answerArea;
+      return { left, top, right, bottom };
+    }
+    // The original downloadable harbor puzzle did not store a panel boundary.
+    // Match its embedded artwork, never infer a restriction from the question text.
+    if (typeof f?.image === 'string' && f.image.length === 51203 &&
+        f.image.endsWith('ZfMwYaEkBJGVvKnSegVS/LrxWsVc6CPSQAAAAAAAAAA=')) {
+      return { left: 444 / 872, top: 0, right: 1, bottom: 1 };
+    }
+    return fullImage;
+  }
+  function inAnswerArea(f, point) {
+    if (!coordinate(point?.x) || !coordinate(point?.y)) return false;
+    const a = answerArea(f);
+    return point.x >= a.left && point.x <= a.right && point.y >= a.top && point.y <= a.bottom;
+  }
+
+  function areaFields(f) {
+    const area = answerArea(f);
+    return area === fullImage ? {} : { answerArea: area };
+  }
+
   // A draft may have empty choices, an unset target or no selected answer.
   function normalizeFormat(raw) {
     switch (raw?.type) {
@@ -38,6 +68,7 @@
       case 'point': {
         const targets = regions(raw).slice(0, 8).map(cleanRegion);
         return { type: 'point', image: usableImage(raw.image) ? raw.image : '', alt: shortText(raw.alt, 200),
+          ...areaFields(raw),
           ...(targets[0] || cleanRegion(null)), ...(Array.isArray(raw.targets) ? { targets } : {}),
           ...(raw.rule ? { rule: raw.rule === 'all' ? 'all' : 'any' } : {}),
           ...(secondsInRange(raw.seconds) ? { seconds: raw.seconds } : {}) };
@@ -66,6 +97,7 @@
     }
     if (f.type === 'boolean' && f.correct != null && typeof f.correct !== 'boolean') return '正解は○または×を選んでください。';
     if (f.type === 'point') {
+      if (f.answerArea != null && !validArea(f.answerArea)) return '画像の回答範囲を確認してください。';
       if (f.image != null && f.image !== '' && !usableImage(f.image)) return '箇所指摘の画像を読み込めません。画像を選び直してください。';
       if (f.alt != null && (typeof f.alt !== 'string' || f.alt.length > 200)) return '画像の説明は200文字以内で入力してください。';
       if (f.rule != null && f.rule !== 'any' && f.rule !== 'all') return '正解条件を選び直してください。';
@@ -94,6 +126,7 @@
         if (!f.image) return '箇所指摘に使う画像を選んでください。';
         const targets = regions(f);
         if (!targets.length || targets.some(r => !coordinate(r.x) || !coordinate(r.y) || !radiusInRange(r.radius))) return '画像の上ですべての正解位置を指定してください。';
+        if (targets.some(r => !inAnswerArea(f, r))) return '正解の中心を回答用の画像の中に置いてください。';
         if (new Set(targets.map(r => r.x + ',' + r.y)).size !== targets.length) return '正解箇所の中心が重なっています。画像の上で位置を分けてください。';
         return '';
       }
@@ -114,7 +147,8 @@
   function publicFormat(q) {
     const f = q?.format;
     if (f?.type === 'choice') return { type: 'choice', options: f.options.map(v => v.trim()) };
-    if (f?.type === 'point') return { type: 'point', image: f.image, alt: f.alt, requiredCount: f.rule === 'all' ? regions(f).length : 1 };
+    if (f?.type === 'point') return { type: 'point', image: f.image, alt: f.alt,
+      ...areaFields(f), requiredCount: f.rule === 'all' ? regions(f).length : 1 };
     return { type: f?.type || 'oral' };
   }
 
@@ -133,7 +167,7 @@
     const targets = regions(f);
     const clicks = Array.isArray(value?.points) ? value.points : [value];
     const all = f.rule === 'all';
-    if (clicks.length !== (all ? targets.length : 1) || clicks.some(p => !coordinate(p?.x) || !coordinate(p?.y))) return null;
+    if (clicks.length !== (all ? targets.length : 1) || clicks.some(p => !inAnswerArea(f, p))) return null;
     const inside = (p, r) => Math.hypot(p.x - r.x, p.y - r.y) <= r.radius + Number.EPSILON;
     if (!all) return targets.some(r => inside(clicks[0], r));
     if (new Set(clicks.map(p => p.x + ',' + p.y)).size !== clicks.length) return false;
@@ -170,7 +204,8 @@
     }
   }
 
-  const api = { labels, MAX_IMAGE_LENGTH, normalizeFormat, draftError, validateFormat, setSizeError, publicFormat, solution, grade };
+  const api = { labels, MAX_IMAGE_LENGTH, normalizeFormat, draftError, validateFormat, setSizeError, publicFormat,
+    answerArea, inAnswerArea, solution, grade };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.QuizAnswerFormats = api;
 })();

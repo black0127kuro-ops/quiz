@@ -13,6 +13,7 @@ const ITEM_CATALOG = [
   },
   {
     id: 'steal_stealth',
+    individualOnly: true,
     name: 'こっそり1点奪取',
     emoji: '🥷',
     desc: '単独1位からひそかに1点獲得。自分が2位以下で、相手が1点以上なら使えます。',
@@ -21,6 +22,7 @@ const ITEM_CATALOG = [
   },
   {
     id: 'steal_loud',
+    individualOnly: true,
     name: '堂々1点奪取',
     emoji: '👑',
     desc: '単独1位から1点獲得し、全員に知らせます。自分が2位以下で、相手が1点以上なら使えます。',
@@ -45,6 +47,7 @@ const ITEM_CATALOG = [
   },
   {
     id: 'bonusQ',
+    teamBonus: true,
     name: '問題番号ボーナス',
     emoji: '🎯',
     desc: '正解すれば問題番号の分だけ加点。第5問なら通常の配点に5点が加わります。',
@@ -60,6 +63,7 @@ const ITEM_CATALOG = [
   },
   {
     id: 'lucky3',
+    teamBonus: true,
     name: 'ラッキー+3',
     emoji: '🍀',
     desc: '正解でさらに3点獲得。',
@@ -92,13 +96,15 @@ const ITEM_CATALOG = [
   },
   {
     id: 'jackpot',
+    teamBonus: true,
     name: 'ジャックポット',
     emoji: '💎',
-    desc: '正解で獲得点が2倍に。',
+    desc: '正解で通常の配点が2倍に。一斉回答の先着ボーナスは対象外です。',
     once: true
   },
   {
     id: 'swap_leader',
+    individualOnly: true,
     name: '逆転のカード',
     emoji: '🔄',
     desc: '単独1位と持ち点を交換。自分が2位以下で、1位と5点差以内なら使えます。',
@@ -107,6 +113,7 @@ const ITEM_CATALOG = [
   },
   {
     id: 'underdog2x',
+    individualOnly: true,
     name: '下克上ダブル',
     emoji: '📈',
     desc: '予約時に4位以下なら正解で獲得点が2倍に。予約後に順位が上がっても有効です。',
@@ -114,6 +121,7 @@ const ITEM_CATALOG = [
   },
   {
     id: 'tax_leader',
+    individualOnly: true,
     name: 'トップ課税',
     emoji: '💸',
     desc: '単独1位の持ち点から、続く上位2人までに1点ずつ分配します。1位が1点なら配るのは1点だけです。',
@@ -121,6 +129,7 @@ const ITEM_CATALOG = [
   },
   {
     id: 'snipe',
+    individualOnly: true,
     name: 'スナイプ2点',
     emoji: '🎯',
     desc: '自分のすぐ上の得点の人から2点獲得。相手が1人で、2点以上持っているときに使えます。',

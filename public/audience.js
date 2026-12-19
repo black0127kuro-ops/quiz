@@ -1,4 +1,4 @@
-/* global io */
+/* global io, QuizTeamStage */
 (() => {
   const el = id => document.getElementById(id);
   const socket = io({ autoConnect: false });
@@ -28,6 +28,7 @@
   }
   function showEntry(message, focus = true) {
     document.body.dataset.view = 'entry';
+    QuizTeamStage.clear();
     el('welcome').hidden = false;
     el('lobby').hidden = true;
     el('reaction-layer').replaceChildren();
@@ -150,8 +151,13 @@
     if (active) {
       const leaders = players.filter(p => p.score === players[0].score);
       const winner = el('winner-line');
-      winner.textContent = !leaders.length ? '' : leaders.length === 1 ? leaders[0].nickname + 'さんが優勝' : leaders.length + '人が同点優勝';
-      list('podium', scoreRows(players), '参加者はいません。');
+      if (QuizTeamStage.active(state)) {
+        QuizTeamStage.showWinners(state, leaders);
+        list('podium', QuizTeamStage.raceRows(state, players, true), '参加チームはありません。');
+      } else {
+        winner.textContent = !leaders.length ? '' : leaders.length === 1 ? leaders[0].nickname + 'さんが優勝' : leaders.length + '人が同点優勝';
+        list('podium', scoreRows(players), '参加者はいません。');
+      }
     }
     else if (el('podium').childElementCount) el('podium').replaceChildren();
   }
@@ -170,7 +176,8 @@
       return;
     }
     const player = state?.players.find(p => p.id === judgement.socketId);
-    const name = judgement.nickname || player?.nickname || '回答者';
+    const team = QuizTeamStage.find(state, judgement.teamId || player?.teamId);
+    const name = (team ? team.name + '　' : '') + (judgement.nickname || player?.nickname || '回答者');
     const correct = judgement.type === 'correct';
     const verdict = correct ? '正解' : judgement.auto ? '時間切れ・不正解' : '不正解';
     const showPoints = correct && state?.showScoreToPlayers && Number.isFinite(judgement.points);
@@ -180,7 +187,8 @@
   }
 
   function phaseName(s) {
-    if (!s.hostConnected) return '司会の接続待ち';
+    if (!s.hostConnected && (!s.race || s.questionSettled)) return '司会の接続待ち';
+    if (s.race) return s.questionSettled ? '一斉回答終了' : s.questionStartedAt ? '一斉回答中' : '一斉回答';
     if (s.answeringId) return '回答中';
     if (s.questionSettled) return '受付終了';
     if (s.revealing) return '出題中';
@@ -195,18 +203,26 @@
   }
   function countdown(s) {
     clearInterval(timer);
+    const racing = s.race && s.questionStartedAt && !s.questionSettled && !s.results;
     const who = s.players.find(p => p.id === s.answeringId);
-    const deadline = who ? s.answerDeadline : s.autoAdvanceDeadline;
-    el('aud-answer').hidden = !deadline || s.hostConnected === false || !joined;
+    const deadline = racing ? s.race.deadline : who ? s.answerDeadline : s.autoAdvanceDeadline;
+    el('aud-answer').hidden = !deadline || (!racing && !s.hostConnected) || !joined;
     if (el('aud-answer').hidden) return;
-    el('aud-who').textContent = who ? who.nickname + 'さんが回答中' : '次の問題まで';
+    const team = QuizTeamStage.find(s, who?.teamId);
+    if (!racing) el('aud-who').textContent = who ? (team ? team.name + '　' : '') + who.nickname + 'さんが回答中' : '次の問題まで';
     const start = performance.now();
     const duration = deadline - (s.serverNow ?? Date.now());
-    const limit = who ? s.answerMs || 10000 : 30000;
+    const limit = racing ? Math.max(1, deadline - s.questionStartedAt) : who ? s.answerMs || 10000 : 30000;
     const tick = () => {
       const ms = Math.max(0, duration - (performance.now() - start));
       const remain = Math.ceil(ms / 1000);
-      if (ms <= 3000 && ms > 0) show.countdown(deadline, ms);
+      if (racing) {
+        // Teammates stop being eligible once their team scores. Items can
+        // also give a participant an earlier deadline than the room's.
+        const open = s.race.eligibleIds.filter(id => s.race.deadlines[id] > deadline - ms).length;
+        const status = '提出' + s.race.submittedIds.length + '人　受付中' + open + '人';
+        if (el('aud-who').textContent !== status) el('aud-who').textContent = status;
+      } else if (ms <= 3000 && ms > 0) show.countdown(deadline, ms);
       el('aud-answer').style.setProperty('--remaining', Math.min(100, ms * 100 / limit) + '%');
       el('aud-answer').classList.toggle('closing', remain <= 3);
       el('aud-timer').textContent = String(remain);
@@ -230,9 +246,9 @@
     question.classList.toggle('revealing', Boolean(s.revealing));
     el('welcome').hidden = !waiting;
     el('lobby').hidden = !waiting;
-    el('attendees').hidden = !waiting;
+    el('attendees').hidden = !waiting || QuizTeamStage.active(s);
     el('buzz-order').hidden = waiting;
-    if (waiting) {
+    if (!el('attendees').hidden) {
       const players = s.players.filter(p => p.connected !== false);
       el('aud-count').textContent = players.length + '人';
       list('attendee-list', players.map(p => {
@@ -244,12 +260,15 @@
   }
   socket.on('state', s => {
     if (!joined || s.code !== code) return;
-    show.update(s, state);
+    const previous = state;
+    show.update(s, previous);
     state = s;
     changeScene(s);
+    QuizTeamStage.sync(s, previous);
     answerBoard.update(s.questionActive && !s.results ? s.answerFormat : null, s.qNumber, null, s.questionSettled ? s.explanation : null);
     motion.setEnabled(s.itemsEnabled && s.hostConnected !== false && !s.results);
-    notice(s.hostConnected === false ? '司会の再接続を待っています。' : '');
+    notice(s.hostConnected ? '' : s.race && !s.questionSettled
+      ? '司会が再接続中です。一斉回答は続いています。' : '司会の再接続を待っています。');
     el('q-index').textContent = s.questionActive && s.qNumber ? '第' + s.qNumber + '問' : s.qNumber ? '次の問題' : '問題';
     el('phase-label').textContent = phaseName(s);
     showResults(s.results);
@@ -257,19 +276,24 @@
     displayText(s.questionVisible || '');
     shownCharacters = s.revealIndex || 0;
     el('board-wait').hidden = Boolean(s.questionVisible);
-    el('board-wait').textContent = s.buzzes.length && !s.revealIndex && !s.revealing ? '問題文が出る前に早押しがありました。'
+    el('board-wait').textContent = !s.race && s.buzzes.length && !s.revealIndex && !s.revealing ? '問題文が出る前に早押しがありました。'
       : s.questionSettled ? 'この問題の受付は終了しました。'
       : s.questionActive ? '問題文を表示します。' : s.qNumber ? '次の出題を待っています。' : '最初の問題を待っています。';
-    list('queue', s.buzzes.map((b, i) => {
+    if (s.race) QuizTeamStage.finishOrder(s, previous);
+    else list('queue', s.buzzes.map((b, i) => {
       const li = row(i + 1, b.nickname, b.time.toFixed(2) + ' 秒');
       li.classList.toggle('answering', b.socketId === s.answeringId);
       li.classList.toggle('missed', s.missed.includes(b.socketId));
       li.children[1].className = 'nick';
+      const team = QuizTeamStage.find(s, b.teamId);
+      if (team) li.children[1].replaceChildren(QuizTeamStage.tag(team), document.createTextNode(b.nickname));
       return li;
     }), 'まだ押した人はいません。');
-    el('scores').hidden = !s.showScoreToPlayers || !s.qNumber;
-    if (s.showScoreToPlayers) list('score-list', scoreRows(s.players), '参加者を待っています。');
-    else el('score-list').replaceChildren();
+    if (!QuizTeamStage.active(s)) {
+      el('scores').hidden = !s.showScoreToPlayers || !s.qNumber;
+      if (s.showScoreToPlayers) list('score-list', scoreRows(s.players), '参加者を待っています。');
+      else el('score-list').replaceChildren();
+    }
     explanation(s.explanation);
     renderJudgement(s.lastJudgement);
     countdown(s);

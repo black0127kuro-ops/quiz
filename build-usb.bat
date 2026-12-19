@@ -25,6 +25,7 @@ mkdir "%OUT%\node" 2>nul
 echo Copying app...
 copy /y "LICENSE" "%OUT%\LICENSE" >nul || exit /b 1
 copy /y "server.js" "%OUT%\app\" >nul
+copy /y "team-game.js" "%OUT%\app\" >nul || exit /b 1
 xcopy /e /i /q "public" "%OUT%\app\public" >nul
 xcopy /e /i /q "node_modules" "%OUT%\app\node_modules" >nul
 copy /y "portable\quiz-lan.bat" "%OUT%\quiz-lan.bat" >nul

@@ -18,6 +18,7 @@ const crypto = require('crypto');
 const express = require('express');
 const { Server } = require('socket.io');
 const AnswerFormats = require('./public/answer-formats');
+const Teams = require('./team-game');
 const ITEM_CATALOG = require('./public/items-catalog.js');
 const ITEM_BY_ID = Object.fromEntries(ITEM_CATALOG.map(it => [it.id, it]));
 const DEFAULT_ENABLED_ITEMS = ITEM_CATALOG.map(item => item.id);
@@ -186,6 +187,12 @@ function makeRoom(hostSocketId) {
     hostToken: crypto.randomBytes(32).toString('hex'),
     hostExpiry: null,
     players: new Map(), // stable public playerId -> participant, including transient connection information
+    teamRule: 'off',
+    teamScoring: 'buzz',
+    race: null,
+    teams: [],
+    seatSerial: 0,
+    usedTeamIds: new Set(),
     results: null,
     explanation: null,
     lastJudgement: null,
@@ -244,11 +251,34 @@ function makeRoom(hostSocketId) {
   return room;
 }
 
+function allowedItem(room, id) {
+  return Object.hasOwn(ITEM_BY_ID, id) && (!room.teams.length || !ITEM_BY_ID[id].individualOnly);
+}
+
+function enabledItemIds(room) {
+  return [...room.enabledItems].filter(id => allowedItem(room, id));
+}
+
+// Recheck reservations after a rule change or move. Nothing is spent until
+// the next question starts, so incompatible reservations can be returned.
+function reconcileTeamItems(room) {
+  const withBonus = new Set();
+  for (const { userId, itemId } of room.itemQueue) {
+    const teamId = room.players.get(userId)?.teamId;
+    const bonus = teamId && ITEM_BY_ID[itemId].teamBonus;
+    if (!allowedItem(room, itemId) || (bonus && withBonus.has(teamId))) {
+      refundQueuedItem(room, userId, itemId);
+      pushItemFeedPrivate(room, userId, 'チーム分けが変わったため「' + ITEM_BY_ID[itemId].name + '」の予約を取り消し、使用回数を戻しました。');
+    } else if (bonus) withBonus.add(teamId);
+  }
+}
+
 function updateItemsConfig(room, enabled, enabledIds) {
   if (room.itemsConfigLocked || room.qNumber > 0) return false;
   if (enabled !== undefined) room.itemsEnabled = enabled === true || enabled === 'true' || enabled === 1;
   if (Array.isArray(enabledIds)) {
-    room.enabledItems = new Set(enabledIds.filter(id => Object.hasOwn(ITEM_BY_ID, id)));
+    const keep = [...room.enabledItems].filter(id => !allowedItem(room, id));
+    room.enabledItems = new Set([...keep, ...enabledIds.filter(id => typeof id === 'string' && allowedItem(room, id))]);
   }
   for (const { userId, itemId } of room.itemQueue) {
     if (room.itemsEnabled && room.enabledItems.has(itemId)) continue;
@@ -381,12 +411,14 @@ function applyRankTransfer(room, playerId, itemId) {
   emitItemAnimation(room, itemId, playerId, 'activate', itemId === 'steal_stealth' ? playerId : room.code);
 }
 
-function playerHasHeldItems(p) {
-  if (!p || !p.heldItems) return false;
-  return Object.values(p.heldItems).some(n => (n || 0) > 0);
-}
-
 function pickGrantCandidates(room, mode) {
+  if (room.teams.length) {
+    const teams = Teams.standings(room);
+    const eligibleIds = new Set(teams.filter(team =>
+      mode !== 'exclude_top3' || teams.filter(other => other.score > team.score).length >= 3
+    ).map(t => t.id));
+    return [...room.players].filter(([, p]) => p.socketId && eligibleIds.has(p.teamId)).map(([id]) => id);
+  }
   return getRankGroups(room)
     .filter(group => mode !== 'exclude_top3' || group.rank >= 4)
     .flatMap(group => group.ids)
@@ -452,8 +484,9 @@ function emitItemAnimation(room, itemId, actorId, phase = 'activate', recipients
 
 function applyHarmToOthers(room, attackerId, itemId, property, value) {
   const affected = [];
+  const friendlyTeam = room.players.get(attackerId)?.teamId;
   for (const [id, victim] of room.players) {
-    if (id === attackerId) continue;
+    if (id === attackerId || (friendlyTeam && friendlyTeam === victim.teamId)) continue;
     if (victim.shieldStacks > 0) {
       victim.shieldStacks--;
       pushItemFeed(room, `${victim.nickname}さんのシールドが「${ITEM_BY_ID[itemId].name}」を防ぎました。残り${victim.shieldStacks}枚です。`);
@@ -534,10 +567,14 @@ function canUseItem(room, socketId, itemId) {
   const p = ensurePlayerItems(room, socketId);
   if (!p) return { ok: false, error: 'not_player' };
   if (!itemWindowOpen(room)) return { ok: false, error: 'busy' };
-  if (!room.enabledItems.has(itemId)) return { ok: false, error: 'item_disabled' };
+  if (!allowedItem(room, itemId) || !room.enabledItems.has(itemId)) return { ok: false, error: 'item_disabled' };
   if (!def.instant && p.queuedItemId) return { ok: false, error: 'queued_item_exists' };
   if ((p.itemUses[itemId] || 0) >= itemUseLimit(def)) return { ok: false, error: 'use_limit' };
   if ((p.heldItems[itemId] || 0) < 1) return { ok: false, error: 'no_item' };
+  if (p.teamId && def.teamBonus && room.itemQueue.some(entry =>
+    ITEM_BY_ID[entry.itemId].teamBonus && room.players.get(entry.userId)?.teamId === p.teamId)) {
+    return { ok: false, error: 'team_bonus_queued' };
+  }
   return { ok: true, def, p };
 }
 
@@ -573,7 +610,8 @@ function applyItemQueueForQuestion(room) {
 
   for (const { userId, itemId } of room.itemQueue) {
     const user = room.players.get(userId);
-    if (!user) continue;
+    if (!user || !allowedItem(room, itemId)) continue;
+    const beneficiary = user.teamId || userId;
 
     switch (itemId) {
       case 'delay5':
@@ -590,13 +628,13 @@ function applyItemQueueForQuestion(room) {
         applyHarmToOthers(room, userId, itemId, 'flash', true);
         break;
       case 'bonusQ':
-        room.playerBenefits.set(userId, { ...(room.playerBenefits.get(userId) || {}), bonusQ: qNum });
+        room.playerBenefits.set(beneficiary, { bonusQ: qNum });
         break;
       case 'slow2x':
         applyHarmToOthers(room, userId, itemId, 'slow2x', true);
         break;
       case 'lucky3':
-        room.playerBenefits.set(userId, { ...(room.playerBenefits.get(userId) || {}), lucky3: true });
+        room.playerBenefits.set(beneficiary, { lucky3: true });
         break;
       case 'timestop':
         applyHarmToOthers(room, userId, itemId, 'answerMs', roundAnswerMs(room) - 3000);
@@ -605,7 +643,7 @@ function applyItemQueueForQuestion(room) {
         applyHarmToOthers(room, userId, itemId, 'mirror', true);
         break;
       case 'jackpot':
-        room.playerBenefits.set(userId, { ...(room.playerBenefits.get(userId) || {}), jackpot: true });
+        room.playerBenefits.set(beneficiary, { jackpot: true });
         break;
       case 'swap_leader':
       case 'snipe':
@@ -632,12 +670,13 @@ function applyItemQueueForQuestion(room) {
 function emitItemInventory(room, socketId) {
   const p = ensurePlayerItems(room, socketId);
   if (!p) return;
-  const hasHeld = playerHasHeldItems(p);
+  const held = Object.fromEntries(Object.entries(p.heldItems).filter(([id]) => allowedItem(room, id)));
+  const hasHeld = Object.values(held).some(n => n > 0);
   io.to(socketId).emit('itemInventory', {
     enabled: room.itemsEnabled === true || hasHeld,
     configLocked: room.itemsConfigLocked === true,
-    enabledIds: Array.from(room.enabledItems || DEFAULT_ENABLED_ITEMS),
-    held: { ...(p.heldItems || {}) },
+    enabledIds: enabledItemIds(room),
+    held,
     uses: { ...p.itemUses },
     queued: p.queuedItemId,
     shieldStacks: p.shieldStacks || 0
@@ -654,14 +693,16 @@ function emitHostItemState(room) {
     io.to(room.hostId).emit('itemHostState', {
       enabled: room.itemsEnabled,
       configLocked: room.itemsConfigLocked,
-      enabledIds: Array.from(room.enabledItems),
+      enabledIds: enabledItemIds(room),
       feed: room.itemFeed.slice(-20)
     });
   }
 }
 
 function isBuzzOpen(room) {
-  return !!(room.hostId && room.questionStartedAt && !room.questionSettled && !room.results && room.buzzes.length < 5);
+  if (room.race) return false;
+  const used = room.teams.length ? room.usedTeamIds.size : room.buzzes.length;
+  return !!(room.hostId && room.questionStartedAt && !room.questionSettled && !room.results && used < 5);
 }
 
 function nextQuestionIndex(room) {
@@ -672,11 +713,13 @@ function nextQuestionIndex(room) {
 function visibleJudgement(room) {
   const judgement = room.lastJudgement;
   if (!judgement || room.showScoreToPlayers || judgement.type !== 'correct') return judgement;
-  return { type: judgement.type, socketId: judgement.socketId, nickname: judgement.nickname };
+  return { type: judgement.type, socketId: judgement.socketId, nickname: judgement.nickname,
+    ...(judgement.teamId ? { teamId: judgement.teamId } : {}) };
 }
 
 function recordJudgement(room, judgement) {
-  room.lastJudgement = { ...judgement, nickname: room.players.get(judgement.socketId).nickname };
+  const player = room.players.get(judgement.socketId);
+  room.lastJudgement = { ...judgement, nickname: player.nickname, ...(player.teamId ? { teamId: player.teamId } : {}) };
   const others = io.to(room.code);
   if (room.hostId) {
     io.to(room.hostId).emit('judgement', room.lastJudgement);
@@ -704,9 +747,11 @@ function publicState(room, forHost = false) {
     lastJudgement: forHost ? room.lastJudgement : visibleJudgement(room),
     results: room.results,
     explanation: room.explanation,
+    ...Teams.state(room, showScores),
     players: Array.from(room.players.entries()).map(([id, p]) => ({
       id,
       nickname: p.nickname,
+      ...(p.teamId ? { teamId: p.teamId } : {}),
       connected: !!p.socketId,
       ...(showScores ? { score: p.score } : {})
     })),
@@ -719,6 +764,8 @@ function publicState(room, forHost = false) {
     buzzes: room.buzzes.map(b => ({
       socketId: b.socketId,
       nickname: b.nickname,
+      ...(b.teamId ? { teamId: b.teamId } : {}),
+      ...(showScores && room.race ? { points: b.points } : {}),
       time: b.time
     })),
     missed: Array.from(room.missed),
@@ -747,6 +794,7 @@ function hostExtraState(room) {
 }
 
 function broadcastState(room) {
+  Teams.refreshRepresentatives(room);
   const audience = io.to(room.code);
   if (room.hostId) audience.except(room.hostId).emit('state', publicState(room));
   else audience.emit('state', publicState(room));
@@ -796,7 +844,7 @@ function startReveal(room) {
       clearRevealTimer(room);
       io.to(room.code).emit('revealEnd');
       // 早押しなしで出題完了 → 解説は出さず自動進行のみ（解説は正解/不正解後）
-      if (room.buzzes.length === 0 && !room.answeringId) {
+      if (!room.race && room.buzzes.length === 0 && !room.answeringId) {
         scheduleAutoAdvance(room);
       }
       broadcastState(room);
@@ -807,6 +855,8 @@ function startReveal(room) {
 }
 
 function resetBuzzesAndAnswer(room) {
+  room.race = null;
+  room.usedTeamIds.clear();
   room.buzzes = [];
   room.missed = new Set();
   clearAnswerTimer(room);
@@ -904,6 +954,10 @@ function startQuestionWithTitle(room) {
   // questionStartedAt はリビール開始時に確定（タイトル中のバズ受付を防ぐため null のまま）
   room.questionStartedAt = null;
   room.qNumber = (room.qNumber || 0) + 1;
+  if (room.teamScoring === 'race' && room.answerFormat.type !== 'oral') {
+    room.race = { deadline: null, deadlines: {}, submitted: new Set(), roster: new Set(room.players.keys()) };
+  }
+  Teams.startRound(room);
   lockItemsConfig(room);
   // 出題済みフラグ
   if (room.currentIndex >= 0 && room.questions[room.currentIndex]) {
@@ -943,6 +997,7 @@ function startQuestionWithTitle(room) {
     if (!room.question) return;
     room.pendingRevealTimer = null;
     room.questionStartedAt = Date.now();
+    if (room.race) startRace(room);
     startReveal(room);
   }, TITLE_INTRO_MS);
 }
@@ -974,6 +1029,49 @@ function roundAnswerMs(room) {
 
 function playerAnswerMs(room, playerId) {
   return room.questionItemEffects.get(playerId)?.answerMs ?? roundAnswerMs(room);
+}
+
+function startRace(room) {
+  const race = room.race;
+  const revealEnd = room.questionStartedAt + Math.max(20, room.revealSpeed) * room.question.length;
+  race.deadline = revealEnd + roundAnswerMs(room);
+  for (const id of race.roster) race.deadlines[id] = revealEnd + playerAnswerMs(room, id);
+  room.answerTimer = setTimeout(() => {
+    if (room.race === race && rooms.has(room.code)) finishRace(room);
+  }, race.deadline - Date.now());
+}
+
+function finishRace(room) {
+  if (!room.race || room.questionSettled) return;
+  clearRevealTimer(room);
+  stopAllQuestionTimers(room);
+  sendExplanation(room);
+  if (room.hostId) io.to(room.hostId).emit('raceFinished', { correctCount: room.buzzes.length });
+  broadcastState(room);
+}
+
+function submitRaceEntry(room, playerId, { qNumber, answerDeadline, value }, ack) {
+  const race = room.race;
+  const now = Date.now();
+  const player = room.players.get(playerId);
+  if (qNumber !== room.qNumber || answerDeadline !== race.deadlines[playerId]) {
+    return ack({ ok: false, error: 'stale_turn' });
+  }
+  if (now >= race.deadlines[playerId]) return ack({ ok: false, error: 'expired' });
+  if (!Teams.canAnswer(room, player, now)) return ack({ ok: false, error: 'not_answering' });
+  const correct = AnswerFormats.grade(room.activeQuestion, value);
+  if (correct === null) return ack({ ok: false, error: 'invalid_answer' });
+  race.submitted.add(playerId);
+  // A wrong representative cannot earn a second attempt by reconnecting.
+  if (correct || room.teamRule !== 'open') room.usedTeamIds.add(player.teamId);
+  if (correct) {
+    const { points } = awardCorrect(room, playerId, Math.max(0, 3 - room.buzzes.length));
+    room.buzzes.push({ socketId: playerId, teamId: player.teamId, nickname: player.nickname,
+      time: (now - room.questionStartedAt) / 1000, points });
+  }
+  if ([...room.players.values()].some(p => Teams.canAnswer(room, p, now))) broadcastState(room);
+  else finishRace(room);
+  ack({ ok: true, correct });
 }
 
 function startAnswerCountdown(room, socketId) {
@@ -1023,12 +1121,20 @@ function handleCorrect(room) {
   const winnerId = room.answeringId;
   if (!winnerId) return;
   stopAllQuestionTimers(room);
+  const score = awardCorrect(room, winnerId);
+  recordJudgement(room, { type: 'correct', socketId: winnerId, ...score });
+  clearRevealTimer(room);
+  sendExplanation(room);
+  broadcastState(room);
+}
+
+function awardCorrect(room, winnerId, speedBonus = 0) {
   // 得点加算（問題ごとの配点を使用、デフォルトは 1pt）
   const q = room.activeQuestion;
   const pts = (q && Number.isFinite(Number(q.points))) ? Number(q.points) : 1;
   const p = room.players.get(winnerId);
   let bonus = 0;
-  const ben = room.playerBenefits.get(winnerId);
+  const ben = room.playerBenefits.get(p?.teamId || winnerId);
   if (ben && p) {
     if (ben.bonusQ) {
       bonus += ben.bonusQ;
@@ -1064,14 +1170,14 @@ function handleCorrect(room) {
     total = doubled;
     delete ben.jackpot;
   }
+  total += speedBonus;
   if (p) p.score = (p.score || 0) + total;
-  recordJudgement(room, { type: 'correct', socketId: winnerId, points: total, basePoints: pts, bonus });
-  clearRevealTimer(room);
-  sendExplanation(room);
-  broadcastState(room);
+  if (p?.teamId) Teams.find(room, p.teamId).score += total;
+  return { points: total, basePoints: pts, bonus };
 }
 
 function clearPublishedAnswers(room) {
+  room.race = null;
   room.activeQuestion = null;
   room.answerFormat = null;
   room.roundImage = null;
@@ -1114,7 +1220,7 @@ function resolveHostRoom(socket, code) {
 }
 
 // A host may act on a screen that still predates a buzz or a question change.
-function resolveProgressRoom(socket, snapshot, ack, { allowAnswering = false } = {}) {
+function resolveProgressRoom(socket, snapshot, ack, { allowAnswering = false, allowRace = false } = {}) {
   const room = resolveHostRoom(socket, snapshot.code);
   if (!room) {
     ack({ ok: false, error: 'not_host' });
@@ -1125,7 +1231,8 @@ function resolveProgressRoom(socket, snapshot, ack, { allowAnswering = false } =
     ack({ ok: false, error: 'stale_question' });
     return null;
   }
-  if (!allowAnswering && room.answeringId) {
+  if ((!allowAnswering && room.answeringId) ||
+      (room.race && !room.questionSettled && (!allowRace || !room.race.deadline))) {
     ack({ ok: false, error: 'busy' });
     return null;
   }
@@ -1194,7 +1301,7 @@ function removePlayer(room, playerId) {
   for (const [key, hold] of room.itemExclusiveHolds) {
     if (hold.userId === playerId) room.itemExclusiveHolds.delete(key);
   }
-  room.buzzes = room.buzzes.filter(entry => entry.socketId !== playerId);
+  if (!room.race) room.buzzes = room.buzzes.filter(entry => entry.socketId !== playerId);
   if (room.answeringId === playerId) {
     stopAnswerCountdown(room);
     const next = pickNextAnswerer(room);
@@ -1292,6 +1399,9 @@ io.on('connection', (socket) => {
       if (typeof nickname !== 'string' || !nickname.trim()) return ack({ ok:false, error:'invalid_nickname' });
       const id = 'p_' + crypto.randomBytes(16).toString('hex');
       const p = { nickname:sanitizeNickname(nickname), score:0, joinedAt:Date.now(), token:crypto.randomBytes(32).toString('hex') };
+      p.id = id;
+      p.seat = ++room.seatSerial;
+      Teams.seat(room, p);
       room.players.set(id,p);
       entry = [id,p];
     }
@@ -1335,15 +1445,22 @@ io.on('connection', (socket) => {
     if (snapshot?.qNumber !== undefined && snapshot.qNumber !== room.qNumber) return;
     if (snapshot?.questionStartedAt !== undefined && snapshot.questionStartedAt !== room.questionStartedAt) return;
     if (room.buzzes.some(b => b.socketId === playerId) || room.missed.has(playerId)) return;
+    const player = room.players.get(playerId);
+    if (!player) return;
+    if (room.teams.length) {
+      const team = Teams.find(room, player.teamId);
+      if (!team || room.usedTeamIds.has(team.id)) return;
+      if (room.teamRule !== 'open' && team.representativeId !== playerId) return;
+      room.usedTeamIds.add(team.id);
+      team.played = true;
+    }
 
     // 自動進行カウント中であればキャンセル
     clearAutoAdvance(room);
 
     const now = Date.now();
     const time = room.questionStartedAt ? (now - room.questionStartedAt) / 1000 : 0;
-    const player = room.players.get(playerId);
-    const nickname = player ? player.nickname : '?';
-    room.buzzes.push({ socketId: playerId, nickname, time: Math.max(0, time), ts: now });
+    room.buzzes.push({ socketId: playerId, teamId: player.teamId, nickname: player.nickname, time: Math.max(0, time), ts: now });
     if (room.buzzes.length === 1) {
       clearRevealTimer(room);
       io.to(room.code).emit('revealPause', { index: room.revealIndex });
@@ -1360,9 +1477,11 @@ io.on('connection', (socket) => {
     const { roomCode, role, playerId } = socket.data;
     const room = rooms.get(roomCode);
     if (role !== 'player' || !room || room.players.get(playerId)?.socketId !== socket.id ||
-        room.answeringId !== playerId || room.questionSettled || room.results) {
+        room.questionSettled || room.results) {
       return ack({ ok: false, error: 'not_answering' });
     }
+    if (room.race) return submitRaceEntry(room, playerId, { qNumber, answerDeadline, value }, ack);
+    if (room.answeringId !== playerId) return ack({ ok: false, error: 'not_answering' });
     if (qNumber !== room.qNumber || answerDeadline !== room.answerDeadline) {
       return ack({ ok: false, error: 'stale_turn' });
     }
@@ -1410,10 +1529,29 @@ io.on('connection', (socket) => {
   });
 
   // --- スコア操作（ホスト） ---
+  for (const [event, change] of [
+    ['host:setTeams', Teams.configure],
+    ['host:movePlayer', Teams.move],
+    ['host:adjustTeamScore', Teams.adjust]
+  ]) {
+    socket.on(event, (payload, ack) => {
+      const room = resolveHostRoom(socket, payload.code);
+      if (!room) return ack({ ok: false, error: 'not_host' });
+      const result = change(room, payload);
+      if (!result.ok) return ack(result);
+      const configuration = change !== Teams.adjust;
+      if (configuration) reconcileTeamItems(room);
+      broadcastState(room);
+      if (configuration) syncAllItemInventories(room);
+      ack(result);
+    });
+  }
+
   socket.on('host:resetScores', ({ code } = {}) => {
     const room = resolveHostRoom(socket, code);
     if (!room) return;
     for (const p of room.players.values()) p.score = 0;
+    for (const team of room.teams) team.score = 0;
     broadcastState(room);
   });
   socket.on('host:adjustScore', ({ code, socketId, delta }) => {
@@ -1424,6 +1562,7 @@ io.on('connection', (socket) => {
     // The editor's -99…999 limits apply to a single question, not to total scores.
     const corrected = p.score + delta;
     if (!Number.isSafeInteger(corrected)) return;
+    if (p.teamId && !Teams.adjust(room, { teamId: p.teamId, delta }).ok) return;
     p.score = corrected;
     broadcastState(room);
   });
@@ -1456,6 +1595,7 @@ io.on('connection', (socket) => {
   socket.on('host:setQuestionText', ({ code, text }, ack) => {
     const room = resolveHostRoom(socket, code);
     if (!room) return ack && ack({ ok: false, error: 'not_host' });
+    if (room.race && !room.questionSettled) return ack({ ok: false, error: 'busy' });
     clearPublishedAnswers(room);
     room.question = String(text || '').slice(0, 2000);
     room.revealIndex = 0;
@@ -1523,7 +1663,7 @@ io.on('connection', (socket) => {
 
   socket.on('host:setSpeed', ({ code, ms }) => {
     const room = resolveHostRoom(socket, code);
-    if (!room) return;
+    if (!room || (room.race && !room.questionSettled)) return;
     room.revealSpeed = Math.max(20, Math.min(2000, Number(ms) || 150));
     if (room.revealing) {
       // 進行中なら新しい速度で再起動
@@ -1544,14 +1684,14 @@ io.on('connection', (socket) => {
     if (!itemWindowOpen(room)) return ack({ ok: false, error: 'busy' });
     if (!['target', 'random', 'exclude_top3'].includes(mode)) return ack({ ok: false, error: 'bad_mode' });
     const randomItem = itemId == null || itemId === '' || itemId === 'random';
-    if (!randomItem && !room.enabledItems.has(itemId)) return ack({ ok: false, error: 'bad_item' });
+    if (!randomItem && (!room.enabledItems.has(itemId) || !allowedItem(room, itemId))) return ack({ ok: false, error: 'bad_item' });
 
     if (mode === 'target') {
       if (randomItem) return ack({ ok: false, error: 'bad_item' });
       return ack(grantItemToPlayer(room, targetSocketId, itemId));
     }
 
-    const itemIds = randomItem ? Array.from(room.enabledItems) : [itemId];
+    const itemIds = randomItem ? enabledItemIds(room) : [itemId];
     if (!itemIds.length) return ack({ ok: false, error: 'no_item_pool' });
     const candidates = pickGrantCandidates(room, mode);
     if (!candidates.length) return ack({ ok: false, error: 'no_eligible_players' });
@@ -1563,7 +1703,14 @@ io.on('connection', (socket) => {
       }
     }
     if (!pairs.length) return ack({ ok: false, error: 'no_eligible_grant' });
-    const selected = pairs[crypto.randomInt(pairs.length)];
+    // Give each eligible team the same odds, even if one has more students.
+    let draw = pairs;
+    if (room.teams.length) {
+      const ids = [...new Set(pairs.map(pair => room.players.get(pair.playerId).teamId))];
+      const chosen = ids[crypto.randomInt(ids.length)];
+      draw = pairs.filter(pair => room.players.get(pair.playerId).teamId === chosen);
+    }
+    const selected = draw[crypto.randomInt(draw.length)];
     ack(grantItemToPlayer(room, selected.playerId, selected.itemId));
   });
   socket.on('host:wrong', ({ code, answeringId, answerDeadline } = {}) => {
@@ -1585,14 +1732,14 @@ io.on('connection', (socket) => {
   socket.on('host:showResults', (snapshot, ack) => {
     const room = resolveProgressRoom(socket, snapshot, ack);
     if (!room) return;
-    const players = Array.from(room.players.entries())
+    const players = room.teams.length ? Teams.standings(room) : Array.from(room.players.entries())
       .map(([id, p]) => ({ id, nickname: p.nickname, score: p.score || 0 }))
       .sort((a, b) => b.score - a.score);
     clearRevealTimer(room);
     stopAllQuestionTimers(room);
     room.questionSettled = true;
     room.results = players;
-    io.to(room.code).emit('showResults', { players });
+    io.to(room.code).emit('showResults', { players, ...(room.teams.length ? { teamRule: room.teamRule } : {}) });
     broadcastState(room);
   });
   socket.on('host:hideResults', ({ code } = {}) => {
@@ -1612,6 +1759,7 @@ io.on('connection', (socket) => {
     clearAutoAdvance(room);
     clearPublishedAnswers(room);
     for (const p of room.players.values()) p.score = 0;
+    Teams.reset(room);
     room.askedQuestionIds = new Set();
     room.qNumber = 0;
     room.currentIndex = -1;
@@ -1704,9 +1852,13 @@ io.on('connection', (socket) => {
 
   // 解説バナー閉じる
   socket.on('host:showExplanation', (snapshot, ack) => {
-    const room = resolveProgressRoom(socket, snapshot, ack);
+    const room = resolveProgressRoom(socket, snapshot, ack, { allowRace: true });
     if (!room) return;
     if (!room.activeQuestion || room.results) return ack({ ok:false, error:'no_question' });
+    if (room.race && !room.questionSettled) {
+      finishRace(room);
+      return ack({ ok:true });
+    }
     clearRevealTimer(room);
     stopAllQuestionTimers(room);
     sendExplanation(room);

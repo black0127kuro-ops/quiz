@@ -8,10 +8,23 @@
   for (const item of window.ITEM_CATALOG || []) {
     choice.add(new Option(item.name, item.id));
     const term = document.createElement('dt');
-    term.textContent = item.name;
+    const preview = document.createElement('button');
+    preview.type = 'button';
+    preview.textContent = item.name;
+    preview.setAttribute('aria-label', item.name + 'の演出を再生');
+    preview.addEventListener('click', () => {
+      choice.value = item.id;
+      selectItem();
+      choice.focus({ preventScroll: true });
+      document.getElementById('item-animations').scrollIntoView({ block: 'center' });
+      replay(effectPhase());
+    });
     const detail = document.createElement('dd');
     const limit = item.once ? 1 : item.maxUses;
-    detail.textContent = item.desc + ' 1人につき1試合' + limit + '回まで。';
+    const count = document.createElement('small');
+    count.textContent = limit + '回まで';
+    term.append(QuizItemArt.icon(item.id), preview, count);
+    detail.textContent = item.desc;
     list.append(term, detail);
   }
 

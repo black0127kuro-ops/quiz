@@ -42,6 +42,23 @@
 .host-page .ranking h3, .host-page .scoreboard h3 { font: 700 18px/1.4 var(--font-title,serif); color: var(--text); margin-bottom: 5px; }
 .host-page .scoreboard ol, .host-page .ranking ol { max-height: 220px; overflow: auto; }
 .host-page .scoreboard li, .host-page .ranking li { background: transparent; border: 0; border-bottom: 1px solid var(--hairline); border-radius: 0; }
+.host-page .scoreboard ol { gap: 0; }
+.host-page .scoreboard li[data-player-id], .host-page .ranking li {
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  padding: 6px 4px;
+  gap: 8px;
+}
+.host-roster .nick { overflow-wrap: anywhere; }
+.host-page .scoreboard .score {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: end;
+  gap: 3px 10px;
+  max-width: 158px;
+  overflow-wrap: anywhere;
+}
+.host-page .scoreboard .ctrls .btn { min-height: 40px; min-width: 40px; padding: 5px 8px; }
 .host-page .question-library .row .btn { flex: 0 1 auto; }
 .host-page .q-list { max-height: 330px; }
 .host-page .q-item { display: grid; grid-template-columns: minmax(22px,auto) minmax(0,1fr) auto; border-radius: 3px; background: var(--panel); }

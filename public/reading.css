@@ -43,6 +43,13 @@
 .key-list, .item-reference { margin-block: 15px; }
 .key-list dt, .item-reference dt { margin: 14px 0 2px; font-weight: 700; }
 .key-list dd, .item-reference dd { margin: 0; }
+.item-reference dt { display: flex; gap: 8px; align-items: center; }
+.item-reference dt button {
+  padding: 8px 0; border: none; background: transparent; color: var(--link); text-align: left;
+  text-decoration: underline; text-underline-offset: .22em;
+}
+.item-reference small { margin-left: auto; flex: none; color: var(--muted); font-weight: 500; }
+.item-reference dd { font-size: 15px; line-height: 1.8; }
 .reading-content details { border-top: 1px solid var(--border); }
 .reading-content summary { padding: 12px 4px; font-weight: 650; }
 .reading-content details p, .reading-content details dl { margin: 0 0 18px; }
